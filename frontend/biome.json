@@ -22,6 +22,8 @@
   },
   "files": {
     "ignoreUnknown": false,
-    "includes": ["**"]
+    "include": ["**"],
+    "ignore": ["dist", "node_modules", ".git"],
+    "maxSize": 2097152
   }
 }

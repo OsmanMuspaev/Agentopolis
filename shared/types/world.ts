@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { AgentSchema } from './agent'
 
 export const WorldEventSchema = z.object({
   id: z.string().uuid(),
@@ -48,7 +49,5 @@ export const WorldSnapshotSchema = z.object({
   chunks: z.array(MapChunkSchema),
   buildings: z.array(BuildingSchema),
 })
-
-import { AgentSchema } from './agent'
 
 export type WorldSnapshot = z.infer<typeof WorldSnapshotSchema>

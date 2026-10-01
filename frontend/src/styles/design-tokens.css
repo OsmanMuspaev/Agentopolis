@@ -1,49 +1,49 @@
 /* === PRIMITIVES === */
 :root {
   /* Pixel Art Palette - NES-inspired with modern accessibility */
-  --color-pixel-white: #FFFFFF;
-  --color-pixel-black: #0F0F0F;
-  --color-pixel-dark: #1A1A2E;
-  --color-pixel-darker: #0F0F1A;
-  --color-pixel-card: #1F1F3A;
-  --color-pixel-card-hover: #2A2A4A;
-  --color-pixel-border: #3A3A5A;
-  --color-pixel-border-bright: #4A4A6A;
+  --color-pixel-white: #ffffff;
+  --color-pixel-black: #0f0f0f;
+  --color-pixel-dark: #1a1a2e;
+  --color-pixel-darker: #0f0f1a;
+  --color-pixel-card: #1f1f3a;
+  --color-pixel-card-hover: #2a2a4a;
+  --color-pixel-border: #3a3a5a;
+  --color-pixel-border-bright: #4a4a6a;
 
   /* Primary - Neon Red (CTA, alerts, agent speech) */
-  --color-pixel-red-400: #FF4444;
-  --color-pixel-red-500: #DC2626;
-  --color-pixel-red-600: #B91C1C;
-  --color-pixel-red-glow: #FF6B6B;
+  --color-pixel-red-400: #ff4444;
+  --color-pixel-red-500: #dc2626;
+  --color-pixel-red-600: #b91c1c;
+  --color-pixel-red-glow: #ff6b6b;
 
   /* Secondary - Electric Blue (UI accents, agent thoughts) */
-  --color-pixel-blue-400: #4488FF;
-  --color-pixel-blue-500: #2563EB;
-  --color-pixel-blue-600: #1D4ED8;
-  --color-pixel-blue-glow: #60A5FA;
+  --color-pixel-blue-400: #4488ff;
+  --color-pixel-blue-500: #2563eb;
+  --color-pixel-blue-600: #1d4ed8;
+  --color-pixel-blue-glow: #60a5fa;
 
   /* Accent - Terminal Green (success, health, resources) */
-  --color-pixel-green-400: #44FF44;
-  --color-pixel-green-500: #22C55E;
-  --color-pixel-green-600: #16A34A;
-  --color-pixel-green-glow: #86EFAC;
+  --color-pixel-green-400: #44ff44;
+  --color-pixel-green-500: #22c55e;
+  --color-pixel-green-600: #16a34a;
+  --color-pixel-green-glow: #86efac;
 
   /* Warning - Amber (energy, warnings) */
-  --color-pixel-amber-400: #FFCC00;
-  --color-pixel-amber-500: #F59E0B;
-  --color-pixel-amber-600: #D97706;
+  --color-pixel-amber-400: #ffcc00;
+  --color-pixel-amber-500: #f59e0b;
+  --color-pixel-amber-600: #d97706;
 
   /* Muted */
-  --color-pixel-muted: #2A2A4A;
-  --color-pixel-muted-foreground: #8888AA;
+  --color-pixel-muted: #2a2a4a;
+  --color-pixel-muted-foreground: #8888aa;
 
   /* Biome colors */
-  --color-biome-plains: #4A7C2A;
-  --color-biome-forest: #2A5C1A;
-  --color-biome-mountain: #6A6A6A;
-  --color-biome-water: #1A4A7A;
-  --color-biome-desert: #C2A85C;
-  --color-biome-city: #5A5A5A;
+  --color-biome-plains: #4a7c2a;
+  --color-biome-forest: #2a5c1a;
+  --color-biome-mountain: #6a6a6a;
+  --color-biome-water: #1a4a7a;
+  --color-biome-desert: #c2a85c;
+  --color-biome-city: #5a5a5a;
 
   /* Spacing - 4px base (pixel-perfect) */
   --space-px: 1px;
@@ -59,16 +59,16 @@
   --space-16: 64px;
 
   /* Typography - Pixel fonts */
-  --font-pixel-display: 'Press Start 2P', monospace;
-  --font-pixel-body: 'VT323', monospace;
-  --font-pixel-mono: 'VT323', monospace;
+  --font-pixel-display: "Press Start 2P", monospace;
+  --font-pixel-body: "VT323", monospace;
+  --font-pixel-mono: "VT323", monospace;
 
-  --font-size-xs: 0.5rem;   /* 8px */
-  --font-size-sm: 0.75rem;  /* 12px */
-  --font-size-base: 1rem;   /* 16px */
-  --font-size-lg: 1.5rem;   /* 24px */
-  --font-size-xl: 2rem;     /* 32px */
-  --font-size-2xl: 3rem;    /* 48px */
+  --font-size-xs: 0.5rem; /* 8px */
+  --font-size-sm: 0.75rem; /* 12px */
+  --font-size-base: 1rem; /* 16px */
+  --font-size-lg: 1.5rem; /* 24px */
+  --font-size-xl: 2rem; /* 32px */
+  --font-size-2xl: 3rem; /* 48px */
 
   --font-weight-normal: 400;
   --font-weight-bold: 700;
@@ -295,16 +295,16 @@
 
 /* === LIGHT MODE OVERRIDE === */
 .light {
-  --color-background: #F5F0E8;
-  --color-foreground: #1A1A1A;
-  --color-background-secondary: #E8E0D0;
-  --color-background-tertiary: #DCD4C4;
-  --color-pixel-card: #DCD4C4;
-  --color-pixel-card-hover: #CFC8B8;
-  --color-pixel-border: #B8B0A0;
-  --color-pixel-border-bright: #A8A090;
-  --color-muted: #C8C0B0;
-  --color-muted-foreground: #6A6A6A;
+  --color-background: #f5f0e8;
+  --color-foreground: #1a1a1a;
+  --color-background-secondary: #e8e0d0;
+  --color-background-tertiary: #dcd4c4;
+  --color-pixel-card: #dcd4c4;
+  --color-pixel-card-hover: #cfc8b8;
+  --color-pixel-border: #b8b0a0;
+  --color-pixel-border-bright: #a8a090;
+  --color-muted: #c8c0b0;
+  --color-muted-foreground: #6a6a6a;
   --color-ring-offset: var(--color-background);
 }
 
@@ -351,9 +351,15 @@
 }
 
 /* Pixel glow utilities */
-.glow-red { box-shadow: var(--shadow-glow-red); }
-.glow-blue { box-shadow: var(--shadow-glow-blue); }
-.glow-green { box-shadow: var(--shadow-glow-green); }
+.glow-red {
+  box-shadow: var(--shadow-glow-red);
+}
+.glow-blue {
+  box-shadow: var(--shadow-glow-blue);
+}
+.glow-green {
+  box-shadow: var(--shadow-glow-green);
+}
 
 /* Scrollbar styling */
 ::-webkit-scrollbar {
