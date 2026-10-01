@@ -1,0 +1,385 @@
+/* === PRIMITIVES === */
+:root {
+  /* Pixel Art Palette - NES-inspired with modern accessibility */
+  --color-pixel-white: #FFFFFF;
+  --color-pixel-black: #0F0F0F;
+  --color-pixel-dark: #1A1A2E;
+  --color-pixel-darker: #0F0F1A;
+  --color-pixel-card: #1F1F3A;
+  --color-pixel-card-hover: #2A2A4A;
+  --color-pixel-border: #3A3A5A;
+  --color-pixel-border-bright: #4A4A6A;
+
+  /* Primary - Neon Red (CTA, alerts, agent speech) */
+  --color-pixel-red-400: #FF4444;
+  --color-pixel-red-500: #DC2626;
+  --color-pixel-red-600: #B91C1C;
+  --color-pixel-red-glow: #FF6B6B;
+
+  /* Secondary - Electric Blue (UI accents, agent thoughts) */
+  --color-pixel-blue-400: #4488FF;
+  --color-pixel-blue-500: #2563EB;
+  --color-pixel-blue-600: #1D4ED8;
+  --color-pixel-blue-glow: #60A5FA;
+
+  /* Accent - Terminal Green (success, health, resources) */
+  --color-pixel-green-400: #44FF44;
+  --color-pixel-green-500: #22C55E;
+  --color-pixel-green-600: #16A34A;
+  --color-pixel-green-glow: #86EFAC;
+
+  /* Warning - Amber (energy, warnings) */
+  --color-pixel-amber-400: #FFCC00;
+  --color-pixel-amber-500: #F59E0B;
+  --color-pixel-amber-600: #D97706;
+
+  /* Muted */
+  --color-pixel-muted: #2A2A4A;
+  --color-pixel-muted-foreground: #8888AA;
+
+  /* Biome colors */
+  --color-biome-plains: #4A7C2A;
+  --color-biome-forest: #2A5C1A;
+  --color-biome-mountain: #6A6A6A;
+  --color-biome-water: #1A4A7A;
+  --color-biome-desert: #C2A85C;
+  --color-biome-city: #5A5A5A;
+
+  /* Spacing - 4px base (pixel-perfect) */
+  --space-px: 1px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Typography - Pixel fonts */
+  --font-pixel-display: 'Press Start 2P', monospace;
+  --font-pixel-body: 'VT323', monospace;
+  --font-pixel-mono: 'VT323', monospace;
+
+  --font-size-xs: 0.5rem;   /* 8px */
+  --font-size-sm: 0.75rem;  /* 12px */
+  --font-size-base: 1rem;   /* 16px */
+  --font-size-lg: 1.5rem;   /* 24px */
+  --font-size-xl: 2rem;     /* 32px */
+  --font-size-2xl: 3rem;    /* 48px */
+
+  --font-weight-normal: 400;
+  --font-weight-bold: 700;
+
+  /* Radius - Sharp corners for pixel aesthetic */
+  --radius-none: 0;
+  --radius-sm: 2px;
+  --radius-default: 4px;
+  --radius-lg: 8px;
+
+  /* Shadows - Pixel-style hard shadows */
+  --shadow-pixel-sm: 2px 2px 0 var(--color-pixel-black);
+  --shadow-pixel-default: 4px 4px 0 var(--color-pixel-black);
+  --shadow-pixel-lg: 8px 8px 0 var(--color-pixel-black);
+  --shadow-glow-red: 0 0 12px var(--color-pixel-red-glow);
+  --shadow-glow-blue: 0 0 12px var(--color-pixel-blue-glow);
+  --shadow-glow-green: 0 0 12px var(--color-pixel-green-glow);
+
+  /* Transitions - Instant for pixel feel */
+  --duration-instant: 0ms;
+  --duration-fast: 75ms;
+  --duration-normal: 150ms;
+  --duration-slow: 300ms;
+
+  /* Z-index layers */
+  --z-canvas: 10;
+  --z-ui-base: 20;
+  --z-ui-overlay: 30;
+  --z-ui-modal: 40;
+  --z-ui-toast: 50;
+  --z-ui-tooltip: 60;
+}
+
+/* === SEMANTIC === */
+:root {
+  /* Background */
+  --color-background: var(--color-pixel-darker);
+  --color-foreground: var(--color-pixel-white);
+  --color-background-secondary: var(--color-pixel-dark);
+  --color-background-tertiary: var(--color-pixel-card);
+
+  /* Primary */
+  --color-primary: var(--color-pixel-red-500);
+  --color-primary-hover: var(--color-pixel-red-400);
+  --color-primary-active: var(--color-pixel-red-600);
+  --color-primary-foreground: var(--color-pixel-white);
+  --color-primary-glow: var(--color-pixel-red-glow);
+
+  /* Secondary */
+  --color-secondary: var(--color-pixel-blue-500);
+  --color-secondary-hover: var(--color-pixel-blue-400);
+  --color-secondary-active: var(--color-pixel-blue-600);
+  --color-secondary-foreground: var(--color-pixel-white);
+  --color-secondary-glow: var(--color-pixel-blue-glow);
+
+  /* Accent */
+  --color-accent: var(--color-pixel-green-500);
+  --color-accent-hover: var(--color-pixel-green-400);
+  --color-accent-active: var(--color-pixel-green-600);
+  --color-accent-foreground: var(--color-pixel-black);
+  --color-accent-glow: var(--color-pixel-green-glow);
+
+  /* Warning */
+  --color-warning: var(--color-pixel-amber-500);
+  --color-warning-hover: var(--color-pixel-amber-400);
+  --color-warning-foreground: var(--color-pixel-black);
+
+  /* Destructive */
+  --color-destructive: var(--color-pixel-red-500);
+  --color-destructive-hover: var(--color-pixel-red-400);
+  --color-destructive-foreground: var(--color-pixel-white);
+
+  /* Muted */
+  --color-muted: var(--color-pixel-muted);
+  --color-muted-foreground: var(--color-pixel-muted-foreground);
+
+  /* Border */
+  --color-border: var(--color-pixel-border);
+  --color-border-bright: var(--color-pixel-border-bright);
+  --color-border-focus: var(--color-primary);
+
+  /* Card */
+  --color-card: var(--color-pixel-card);
+  --color-card-hover: var(--color-pixel-card-hover);
+  --color-card-foreground: var(--color-pixel-white);
+  --color-card-border: var(--color-pixel-border);
+
+  /* Ring */
+  --color-ring: var(--color-primary);
+  --color-ring-offset: var(--color-background);
+
+  /* Spacing semantic */
+  --spacing-component: var(--space-4);
+  --spacing-section: var(--space-6);
+  --spacing-layout: var(--space-8);
+
+  /* Typography semantic */
+  --font-display: var(--font-pixel-display);
+  --font-body: var(--font-pixel-body);
+  --font-mono: var(--font-pixel-mono);
+
+  --text-xs: var(--font-size-xs);
+  --text-sm: var(--font-size-sm);
+  --text-base: var(--font-size-base);
+  --text-lg: var(--font-size-lg);
+  --text-xl: var(--font-size-xl);
+  --text-2xl: var(--font-size-2xl);
+
+  /* Shadow semantic */
+  --shadow-sm: var(--shadow-pixel-sm);
+  --shadow-default: var(--shadow-pixel-default);
+  --shadow-lg: var(--shadow-pixel-lg);
+  --shadow-glow: var(--shadow-glow-blue);
+
+  /* Transitions */
+  --transition-instant: var(--duration-instant);
+  --transition-fast: var(--duration-fast);
+  --transition-normal: var(--duration-normal);
+}
+
+/* === COMPONENTS === */
+:root {
+  /* Button */
+  --button-height: 40px;
+  --button-height-sm: 32px;
+  --button-height-lg: 48px;
+  --button-padding-x: var(--space-4);
+  --button-padding-y: var(--space-2);
+  --button-font-size: var(--text-sm);
+  --button-font-family: var(--font-display);
+  --button-radius: var(--radius-none);
+  --button-bg: var(--color-primary);
+  --button-fg: var(--color-primary-foreground);
+  --button-hover-bg: var(--color-primary-hover);
+  --button-active-bg: var(--color-primary-active);
+  --button-disabled-bg: var(--color-muted);
+  --button-disabled-fg: var(--color-muted-foreground);
+  --button-shadow: var(--shadow-default);
+  --button-shadow-hover: var(--shadow-glow-red);
+
+  --button-secondary-bg: var(--color-secondary);
+  --button-secondary-fg: var(--color-secondary-foreground);
+  --button-secondary-hover-bg: var(--color-secondary-hover);
+  --button-secondary-shadow: var(--shadow-glow-blue);
+
+  --button-ghost-bg: transparent;
+  --button-ghost-hover-bg: var(--color-muted);
+  --button-ghost-fg: var(--color-foreground);
+
+  --button-outline-bg: transparent;
+  --button-outline-border: var(--color-border);
+  --button-outline-hover-bg: var(--color-muted);
+  --button-outline-fg: var(--color-foreground);
+
+  /* Input */
+  --input-height: 40px;
+  --input-height-sm: 32px;
+  --input-padding-x: var(--space-3);
+  --input-padding-y: var(--space-2);
+  --input-font-size: var(--text-base);
+  --input-font-family: var(--font-body);
+  --input-radius: var(--radius-none);
+  --input-bg: var(--color-background);
+  --input-border: var(--color-border);
+  --input-border-hover: var(--color-border-bright);
+  --input-border-focus: var(--color-border-focus);
+  --input-fg: var(--color-foreground);
+  --input-placeholder: var(--color-muted-foreground);
+  --input-focus-ring: var(--color-ring);
+
+  /* Card */
+  --card-padding: var(--space-4);
+  --card-radius: var(--radius-default);
+  --card-bg: var(--color-card);
+  --card-border: var(--color-card-border);
+  --card-shadow: var(--shadow-default);
+  --card-hover-shadow: var(--shadow-lg);
+
+  /* Panel / Sidebar */
+  --panel-width: 320px;
+  --panel-width-collapsed: 64px;
+  --panel-bg: var(--color-background-secondary);
+  --panel-border: var(--color-border);
+  --panel-header-height: 48px;
+
+  /* Agent Card */
+  --agent-card-width: 280px;
+  --agent-card-padding: var(--space-3);
+  --agent-card-gap: var(--space-2);
+  --agent-card-radius: var(--radius-default);
+  --agent-card-bg: var(--color-card);
+  --agent-card-border: var(--color-border);
+  --agent-avatar-size: 48px;
+  --agent-avatar-border: 2px solid var(--color-border);
+
+  /* Tooltip */
+  --tooltip-bg: var(--color-pixel-black);
+  --tooltip-fg: var(--color-pixel-white);
+  --tooltip-padding: var(--space-2) var(--space-3);
+  --tooltip-radius: var(--radius-sm);
+  --tooltip-font-size: var(--text-xs);
+  --tooltip-font-family: var(--font-body);
+  --tooltip-shadow: var(--shadow-lg);
+  --tooltip-arrow-size: 6px;
+
+  /* Toast */
+  --toast-bg: var(--color-card);
+  --toast-border: var(--color-border);
+  --toast-shadow: var(--shadow-lg);
+  --toast-radius: var(--radius-default);
+  --toast-padding: var(--space-3) var(--space-4);
+
+  /* Scrollbar */
+  --scrollbar-width: 8px;
+  --scrollbar-track: var(--color-background);
+  --scrollbar-thumb: var(--color-muted);
+  --scrollbar-thumb-hover: var(--color-border-bright);
+}
+
+/* === DARK MODE (default) === */
+.dark {
+  /* Already default - no changes needed */
+}
+
+/* === LIGHT MODE OVERRIDE === */
+.light {
+  --color-background: #F5F0E8;
+  --color-foreground: #1A1A1A;
+  --color-background-secondary: #E8E0D0;
+  --color-background-tertiary: #DCD4C4;
+  --color-pixel-card: #DCD4C4;
+  --color-pixel-card-hover: #CFC8B8;
+  --color-pixel-border: #B8B0A0;
+  --color-pixel-border-bright: #A8A090;
+  --color-muted: #C8C0B0;
+  --color-muted-foreground: #6A6A6A;
+  --color-ring-offset: var(--color-background);
+}
+
+/* === REDUCED MOTION === */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --transition-instant: 0ms;
+    --transition-fast: 0ms;
+    --transition-normal: 0ms;
+  }
+}
+
+/* === PIXEL RENDERING === */
+.pixelated,
+.pixelated * {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  image-rendering: -moz-crisp-edges;
+  image-rendering: -webkit-optimize-contrast;
+  -ms-interpolation-mode: nearest-neighbor;
+}
+
+.pixel-font-display {
+  font-family: var(--font-display);
+}
+
+.pixel-font-body {
+  font-family: var(--font-body);
+}
+
+.pixel-font-mono {
+  font-family: var(--font-mono);
+}
+
+/* Pixel border utility */
+.pixel-border {
+  border: 2px solid var(--color-border);
+  box-shadow: var(--shadow-default);
+}
+
+.pixel-border-bright {
+  border: 2px solid var(--color-border-bright);
+  box-shadow: var(--shadow-default);
+}
+
+/* Pixel glow utilities */
+.glow-red { box-shadow: var(--shadow-glow-red); }
+.glow-blue { box-shadow: var(--shadow-glow-blue); }
+.glow-green { box-shadow: var(--shadow-glow-green); }
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: var(--scrollbar-width);
+  height: var(--scrollbar-width);
+}
+
+::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border: none;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--scrollbar-track);
+}
+
+/* Firefox */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
