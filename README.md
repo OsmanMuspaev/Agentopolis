@@ -60,9 +60,30 @@ npm run dev
 ## API
 
 - `GET /health` — health check
-- `GET /api/agents` — список агентов
-- `GET /api/world/snapshot` — полный снапшот мира
+- `GET /api/agents/` — список агентов (общий camelCase-формат)
+- `POST /api/agents/` · `GET/PATCH/DELETE /api/agents/{id}` — CRUD агентов
+- `GET /api/agents/{id}/thoughts` · `GET /api/agents/{id}/goals` — мысли и квесты
+- `GET /api/world/snapshot` — полный снапшот мира (агенты, события, здания, карта)
+- `GET /api/world/events?limit=20` — лента событий
+- `GET /api/world/chunks/{x}/{y}` — чанк карты
+- `POST /api/world/inject?event=...` — внедрить событие (ответ в формате `WorldEventSchema`)
 - `WS /ws/connect` — WebSocket для реального времени
+
+## Текущее состояние
+
+Работает (in-memory, без БД):
+
+- Процедурная генерация мира 100×100 (биомы, город, дороги, здания, чанки)
+- 5 агентов: блуждают, устают/восстанавливают энергию, думают, ставят цели,
+  запоминают события и находки (`memory`), собирают инвентарь (`inventory`)
+- WebSocket-протокол: `sync:full`, `agent:spawn/move/think/goal`, `world:event`, `user:inject`
+- UI: карта (Phaser), панель агента, лента событий, внедрение событий из чата
+- Ассеты генерируются локально (`tools/generate_assets.py`, Pillow) — без API-ключей
+
+Планируется (кода пока нет):
+
+- LLM-агенты — мысли и цели через OpenAI-совместимый API (сейчас работают шаблоны)
+- Персистентность в PostgreSQL/Redis — сейчас состояние живёт в памяти процесса
 
 ## WebSocket протокол
 
@@ -103,15 +124,20 @@ refactor(shared): unify AgentState schema
 ## Разработка
 
 ```bash
-# Линтинг
-cd backend && ruff check . && black --check .
-cd frontend && biome check .
+# Backend (инструменты запускаются в контейнере)
+docker compose exec -T backend ruff check .
+docker compose exec -T backend black --check .
+docker compose exec -T backend mypy --strict .
+docker compose exec -T backend python -m pytest tests -q
 
-# Типы
-cd backend && mypy --strict .
-cd frontend && tsc --noEmit
-
-# Тесты
-cd backend && pytest
-cd frontend && npm test
+# Frontend
+cd frontend
+npm run lint            # biome check .
+npx tsc --noEmit        # типы
+npm test                # vitest (unit)
+npm run e2e             # playwright (e2e, нужен запущенный dev-сервер)
+npm run build           # production build
+node scripts/screenshot.mjs http://localhost:5173 /tmp/shot.png 7000   # скриншот карты + лог консоли
 ```
+
+Тесты: 25 backend (unit + integration, включая WebSocket), 13 frontend unit, 3 e2e.
