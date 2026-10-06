@@ -1,47 +1,48 @@
 import uuid
-from typing import List, Optional
 from datetime import datetime
-from app.domain.agents.models import Agent, AgentCreate, AgentUpdate, AgentThought, AgentGoal
+from typing import Any
+
+from app.domain.agents.models import Agent, AgentCreate, AgentGoal, AgentThought, AgentUpdate
 
 
 class AgentService:
-    def __init__(self):
+    def __init__(self) -> None:
         self._agents: dict[uuid.UUID, Agent] = {}
         self._thoughts: list[AgentThought] = []
         self._goals: dict[uuid.UUID, AgentGoal] = {}
         self._initialize_default_agents()
 
-    def _initialize_default_agents(self):
+    def _initialize_default_agents(self) -> None:
         default_agents = [
             AgentCreate(
                 name="Альфа",
                 personality="Любознательный исследователь, всегда ищет новые места",
-                position_x=10,
-                position_y=10,
+                position_x=48,
+                position_y=47,
             ),
             AgentCreate(
                 name="Бета",
                 personality="Прагматичный строитель, любит создавать структуры",
-                position_x=15,
-                position_y=12,
+                position_x=53,
+                position_y=50,
             ),
             AgentCreate(
                 name="Гамма",
                 personality="Социальный дипломат, общается со всеми агентами",
-                position_x=8,
-                position_y=15,
+                position_x=46,
+                position_y=53,
             ),
             AgentCreate(
                 name="Дельта",
                 personality="Стратег-планировщик, мыслит на шаги вперед",
-                position_x=12,
-                position_y=8,
+                position_x=55,
+                position_y=46,
             ),
             AgentCreate(
                 name="Эпсилон",
                 personality="Хаотичный творец, действует непредсказуемо",
-                position_x=20,
-                position_y=20,
+                position_x=50,
+                position_y=42,
             ),
         ]
 
@@ -67,13 +68,13 @@ class AgentService:
         self._agents[agent_id] = agent
         return agent
 
-    def get_agent(self, agent_id: uuid.UUID) -> Optional[Agent]:
+    def get_agent(self, agent_id: uuid.UUID) -> Agent | None:
         return self._agents.get(agent_id)
 
-    def get_all_agents(self) -> List[Agent]:
+    def get_all_agents(self) -> list[Agent]:
         return list(self._agents.values())
 
-    def update_agent(self, agent_id: uuid.UUID, update: AgentUpdate) -> Optional[Agent]:
+    def update_agent(self, agent_id: uuid.UUID, update: AgentUpdate) -> Agent | None:
         agent = self._agents.get(agent_id)
         if not agent:
             return None
@@ -90,7 +91,9 @@ class AgentService:
             return True
         return False
 
-    def add_thought(self, agent_id: uuid.UUID, thought: str, thought_type: str = "observation") -> AgentThought:
+    def add_thought(
+        self, agent_id: uuid.UUID, thought: str, thought_type: str = "observation"
+    ) -> AgentThought:
         thought_obj = AgentThought(
             id=uuid.uuid4(),
             agent_id=agent_id,
@@ -103,7 +106,7 @@ class AgentService:
             self._thoughts = self._thoughts[-500:]
         return thought_obj
 
-    def get_agent_thoughts(self, agent_id: uuid.UUID, limit: int = 50) -> List[AgentThought]:
+    def get_agent_thoughts(self, agent_id: uuid.UUID, limit: int = 50) -> list[AgentThought]:
         return [t for t in self._thoughts if t.agent_id == agent_id][-limit:]
 
     def create_goal(self, agent_id: uuid.UUID, description: str, priority: int = 5) -> AgentGoal:
@@ -118,7 +121,9 @@ class AgentService:
         self._goals[goal.id] = goal
         return goal
 
-    def update_goal(self, goal_id: uuid.UUID, status: Optional[str] = None, description: Optional[str] = None) -> Optional[AgentGoal]:
+    def update_goal(
+        self, goal_id: uuid.UUID, status: str | None = None, description: str | None = None
+    ) -> AgentGoal | None:
         goal = self._goals.get(goal_id)
         if not goal:
             return None
@@ -132,11 +137,28 @@ class AgentService:
 
         return goal
 
-    def get_agent_goals(self, agent_id: uuid.UUID) -> List[AgentGoal]:
+    def get_agent_goals(self, agent_id: uuid.UUID) -> list[AgentGoal]:
         return [g for g in self._goals.values() if g.agent_id == agent_id]
 
-    def to_shared_format(self, agent: Agent) -> dict:
-        return {
+    def add_memory(self, agent_id: uuid.UUID, text: str) -> list[str]:
+        agent = self._agents.get(agent_id)
+        if not agent:
+            return []
+        stamp = datetime.utcnow().strftime("%d.%m %H:%M")
+        agent.memory = [*agent.memory, f"{stamp} — {text}"][-20:]
+        return agent.memory
+
+    def add_item(self, agent_id: uuid.UUID, item: str) -> list[str]:
+        agent = self._agents.get(agent_id)
+        if not agent:
+            return []
+        if item in agent.inventory:
+            return agent.inventory
+        agent.inventory = [*agent.inventory, item][:10]
+        return agent.inventory
+
+    def to_shared_format(self, agent: Agent) -> dict[str, Any]:
+        payload = {
             "id": str(agent.id),
             "name": agent.name,
             "personality": agent.personality,
@@ -147,7 +169,35 @@ class AgentService:
                 "happiness": agent.happiness,
             },
             "inventory": agent.inventory,
-            "currentGoal": agent.current_goal,
             "memory": agent.memory,
             "createdAt": agent.created_at.isoformat() + "Z",
         }
+        if agent.current_goal:
+            payload["currentGoal"] = agent.current_goal
+        return payload
+
+    @staticmethod
+    def thought_to_shared(thought: AgentThought) -> dict[str, Any]:
+        return {
+            "agentId": str(thought.agent_id),
+            "thought": thought.thought,
+            "timestamp": thought.created_at.isoformat() + "Z",
+            "type": thought.thought_type,
+        }
+
+    @staticmethod
+    def goal_to_shared(goal: AgentGoal) -> dict[str, Any]:
+        payload = {
+            "id": str(goal.id),
+            "agentId": str(goal.agent_id),
+            "description": goal.description,
+            "status": goal.status,
+            "priority": goal.priority,
+            "createdAt": goal.created_at.isoformat() + "Z",
+        }
+        if goal.completed_at is not None:
+            payload["completedAt"] = goal.completed_at.isoformat() + "Z"
+        return payload
+
+
+agent_service = AgentService()

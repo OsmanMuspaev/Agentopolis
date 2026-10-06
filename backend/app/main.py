@@ -1,21 +1,27 @@
-from contextlib import asynccontextmanager
-from fastapi import FastAPI
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api import agents, websocket, world
 from app.core.config import get_settings
-from app.api import agents, world, websocket
-from app.infrastructure.websocket.manager import ConnectionManager
-
+from app.domain.world.tick import world_tick_loop
+from app.infrastructure.websocket.manager import connection_manager
 
 settings = get_settings()
-connection_manager = ConnectionManager()
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await connection_manager.startup()
+    task = asyncio.create_task(world_tick_loop())
     yield
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
     await connection_manager.shutdown()
 
 
@@ -39,12 +45,12 @@ app.include_router(websocket.router, prefix="/ws", tags=["websocket"])
 
 
 @app.get("/health")
-async def health_check():
+async def health_check() -> dict[str, str]:
     return {"status": "ok", "service": settings.app_name}
 
 
 @app.exception_handler(Exception)
-async def global_exception_handler(request, exc):
+async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(
         status_code=500,
         content={"detail": "Internal server error"},

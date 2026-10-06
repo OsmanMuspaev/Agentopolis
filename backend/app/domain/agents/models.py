@@ -1,7 +1,7 @@
-from pydantic import BaseModel, Field
-from typing import Optional
-from datetime import datetime
 import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AgentBase(BaseModel):
@@ -19,25 +19,24 @@ class AgentCreate(AgentBase):
 
 
 class AgentUpdate(BaseModel):
-    name: Optional[str] = Field(None, min_length=1, max_length=50)
-    personality: Optional[str] = Field(None, max_length=500)
-    position_x: Optional[int] = Field(None, ge=0)
-    position_y: Optional[int] = Field(None, ge=0)
-    health: Optional[int] = Field(None, ge=0, le=100)
-    energy: Optional[int] = Field(None, ge=0, le=100)
-    happiness: Optional[int] = Field(None, ge=0, le=100)
-    current_goal: Optional[str] = None
+    name: str | None = Field(None, min_length=1, max_length=50)
+    personality: str | None = Field(None, max_length=500)
+    position_x: int | None = Field(None, ge=0)
+    position_y: int | None = Field(None, ge=0)
+    health: int | None = Field(None, ge=0, le=100)
+    energy: int | None = Field(None, ge=0, le=100)
+    happiness: int | None = Field(None, ge=0, le=100)
+    current_goal: str | None = None
 
 
 class Agent(AgentBase):
     id: uuid.UUID
-    current_goal: Optional[str] = None
+    current_goal: str | None = None
     inventory: list[str] = Field(default_factory=list)
     memory: list[str] = Field(default_factory=list)
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AgentThought(BaseModel):
@@ -47,8 +46,7 @@ class AgentThought(BaseModel):
     thought_type: str
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AgentGoal(BaseModel):
@@ -58,7 +56,6 @@ class AgentGoal(BaseModel):
     status: str = Field(default="pending")
     priority: int = Field(default=5, ge=1, le=10)
     created_at: datetime
-    completed_at: Optional[datetime] = None
+    completed_at: datetime | None = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
