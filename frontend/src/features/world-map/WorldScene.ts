@@ -38,7 +38,33 @@ const PROP_FRAMES = {
   lamp: 5,
   well: 6,
   flowers: 7,
+  bench: 8,
+  dryBush: 9,
 } as const;
+
+/** Props that look better with a soft ground shadow. */
+const TALL_PROPS = new Set<number>([
+  PROP_FRAMES.oak,
+  PROP_FRAMES.pine,
+  PROP_FRAMES.rock,
+  PROP_FRAMES.bush,
+  PROP_FRAMES.cactus,
+  PROP_FRAMES.lamp,
+  PROP_FRAMES.well,
+  PROP_FRAMES.bench,
+]);
+
+type GroundKind =
+  | "deepWater"
+  | "shallowWater"
+  | "shore"
+  | "road"
+  | "plaza"
+  | "sidewalk"
+  | "yard"
+  | "terrain";
+
+type CityKind = "road" | "plaza" | "sidewalk" | "yard";
 
 export class WorldScene extends Phaser.Scene {
   private agents: Map<string, AgentSprite> = new Map();
@@ -54,6 +80,12 @@ export class WorldScene extends Phaser.Scene {
   private downOnAgent = false;
   private pendingAgents: Agent[] = [];
   private propCount = 0;
+  private groundLayer: Phaser.Tilemaps.TilemapLayer | null = null;
+  private waterTimer: Phaser.Time.TimerEvent | null = null;
+  private waterCells: Array<{ x: number; y: number }> = [];
+  private waterBaseIndex = 8;
+  private waterAltIndex = 9;
+  private waterFlip = false;
 
   constructor() {
     super({ key: "WorldScene" });
@@ -111,12 +143,80 @@ export class WorldScene extends Phaser.Scene {
     return this.tileIndices[name] ?? fallback;
   }
 
-  private groundTileFor(code: BiomeCode, x: number, y: number): number {
+  /**
+   * Layout of the settlement: a plaza around the tower, a cross of dirt
+   * streets plus a ring road, paved sidewalks around them and garden blocks
+   * in between. A little hash jitter keeps the grid organic.
+   */
+  private cityKindFor(x: number, y: number): CityKind {
+    const dx = Math.abs(x - 50);
+    const dy = Math.abs(y - 50);
+    if (dx <= 2 && dy <= 2) return "plaza";
+    if (x === 50 || y === 50 || x === 44 || x === 56 || y === 44 || y === 56) {
+      return "road";
+    }
+
+    let kind: CityKind;
+    if (Math.hypot(dx, dy) >= 11.2) {
+      kind = "sidewalk"; // paved rim around the town
+    } else {
+      kind = "yard";
+      outer: for (let ox = -1; ox <= 1; ox++) {
+        for (let oy = -1; oy <= 1; oy++) {
+          if (ox === 0 && oy === 0) continue;
+          const nx = x + ox;
+          const ny = y + oy;
+          if (
+            nx === 50 ||
+            ny === 50 ||
+            nx === 44 ||
+            nx === 56 ||
+            ny === 44 ||
+            ny === 56 ||
+            (Math.abs(nx - 50) <= 2 && Math.abs(ny - 50) <= 2)
+          ) {
+            kind = "sidewalk";
+            break outer;
+          }
+        }
+      }
+    }
+
+    const j = hash01(x, y, 71);
+    if (kind === "yard" && j < 0.08) return "sidewalk";
+    if (kind === "sidewalk" && j < 0.06 && Math.hypot(dx, dy) < 11.2) return "yard";
+    return kind;
+  }
+
+  private grassTileIndex(a: number): number {
+    if (a > 0.94) return this.tileIndex("grass_flowers", 2);
+    if (a > 0.75) return this.tileIndex("grass_c", 10);
+    if (a > 0.5) return this.tileIndex("grass_d", 11);
+    return this.tileIndex("grass_a", 0);
+  }
+
+  private tileIndexFor(kind: GroundKind, code: BiomeCode, x: number, y: number): number {
     const a = hash01(x, y, 11);
     const b = hash01(x, y, 29);
-    switch (code) {
-      case "w":
+    switch (kind) {
+      case "deepWater":
         return this.tileIndex("water_a", 8) + (a > 0.5 ? 1 : 0);
+      case "shallowWater":
+        return this.tileIndex("water_shallow", 16);
+      case "shore":
+        return a > 0.6 ? this.tileIndex("sand_ripple", 13) : this.tileIndex("sand", 4);
+      case "road":
+        return this.tileIndex("dirt", 7);
+      case "plaza":
+        return this.tileIndex("cobble_plaza", 18);
+      case "sidewalk":
+        return b > 0.5 ? this.tileIndex("cobble_alt", 14) : this.tileIndex("cobble", 6);
+      case "yard":
+        return this.grassTileIndex(a);
+      case "terrain":
+        break;
+    }
+    switch (code) {
       case "f":
         return a > 0.72
           ? this.tileIndex("forest_floor_alt", 15)
@@ -124,25 +224,15 @@ export class WorldScene extends Phaser.Scene {
             ? this.tileIndex("forest_floor", 3)
             : this.tileIndex("grass_b", 1);
       case "m":
-        return b > 0.78
+        return b > 0.84
           ? this.tileIndex("rock_snow", 12)
-          : a > 0.6
-            ? this.tileIndex("rock", 5)
-            : this.tileIndex("rock", 5) + (b > 0.3 ? 0 : 0);
+          : a > 0.72
+            ? this.tileIndex("rock_alt", 17)
+            : this.tileIndex("rock", 5);
       case "d":
         return a > 0.6 ? this.tileIndex("sand_ripple", 13) : this.tileIndex("sand", 4);
-      case "c": {
-        // A dirt cross-road through the settlement centre.
-        if (x === 50 || y === 50 || (x >= 46 && x <= 54 && (y === 46 || y === 54))) {
-          return this.tileIndex("dirt", 7);
-        }
-        return a > 0.5 ? this.tileIndex("cobble_alt", 14) : this.tileIndex("cobble", 6);
-      }
       default:
-        if (a > 0.94) return this.tileIndex("grass_flowers", 2);
-        if (a > 0.75) return this.tileIndex("grass_c", 10);
-        if (a > 0.5) return this.tileIndex("grass_d", 11);
-        return this.tileIndex("grass_a", 0);
+        return this.grassTileIndex(a);
     }
   }
 
@@ -153,21 +243,81 @@ export class WorldScene extends Phaser.Scene {
     this.tweens.killAll();
     this.children.removeAll();
     this.agents.clear();
+    this.waterTimer?.remove();
+    this.waterTimer = null;
 
     const { width, height, tiles } = map;
-    const grid: number[][] = [];
-    const biomes: BiomeCode[][] = [];
+    const occupiedCells = new Set(this.buildings.map((b) => `${b.position.x},${b.position.y}`));
+    const codes: BiomeCode[][] = [];
+    const kinds: GroundKind[][] = [];
 
+    // Pass 1: biome codes + settlement layout.
     for (let y = 0; y < height; y++) {
-      const row: number[] = [];
-      const biomeRow: BiomeCode[] = [];
+      const codeRow: BiomeCode[] = [];
+      const kindRow: GroundKind[] = [];
       for (let x = 0; x < width; x++) {
         const code = (tiles[x * height + y] ?? "p") as BiomeCode;
-        biomeRow.push(code);
-        row.push(this.groundTileFor(code, x, y));
+        codeRow.push(code);
+        let kind: GroundKind;
+        if (code === "w") {
+          kind = "deepWater";
+        } else if (code === "c") {
+          kind = this.cityKindFor(x, y);
+          if (kind !== "plaza" && occupiedCells.has(`${x},${y}`)) kind = "yard";
+        } else {
+          kind = "terrain";
+        }
+        kindRow.push(kind);
+      }
+      codes.push(codeRow);
+      kinds.push(kindRow);
+    }
+
+    // Pass 2: shorelines (land next to water) and shallow water.
+    const inBounds = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height;
+    const dirs = [
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [0, 1],
+    ] as const;
+    for (let y = 0; y < height; y++) {
+      const kindRow = kinds[y];
+      const codeRow = codes[y];
+      if (!kindRow || !codeRow) continue;
+      for (let x = 0; x < width; x++) {
+        const kind = kindRow[x];
+        if (kind === "deepWater") {
+          const landNear = dirs.some(([ox, oy]) => {
+            const nx = x + ox;
+            const ny = y + oy;
+            return inBounds(nx, ny) && (codes[ny]?.[nx] ?? "w") !== "w";
+          });
+          if (landNear) kindRow[x] = "shallowWater";
+        } else if (kind === "terrain" || kind === "yard") {
+          const waterNear = dirs.some(([ox, oy]) => {
+            const nx = x + ox;
+            const ny = y + oy;
+            return inBounds(nx, ny) && codes[ny]?.[nx] === "w";
+          });
+          if (waterNear && codeRow[x] !== "m") kindRow[x] = "shore";
+        }
+      }
+    }
+
+    const grid: number[][] = [];
+    const waterCells: Array<{ x: number; y: number }> = [];
+    for (let y = 0; y < height; y++) {
+      const kindRow = kinds[y];
+      const codeRow = codes[y];
+      const row: number[] = [];
+      for (let x = 0; x < width; x++) {
+        const kind = kindRow?.[x] ?? "terrain";
+        const code = codeRow?.[x] ?? "p";
+        row.push(this.tileIndexFor(kind, code, x, y));
+        if (kind === "deepWater") waterCells.push({ x, y });
       }
       grid.push(row);
-      biomes.push(biomeRow);
     }
 
     const tilemap = this.make.tilemap({
@@ -182,49 +332,98 @@ export class WorldScene extends Phaser.Scene {
     if (!layer) return;
     layer.putTilesAt(grid, 0, 0);
     layer.setDepth(0);
-    void layer;
+    this.groundLayer = layer;
+    this.waterCells = waterCells;
+    this.waterBaseIndex = this.tileIndex("water_a", 8);
+    this.waterAltIndex = this.tileIndex("water_b", 9);
+    this.startWaterAnimation();
 
-    this.addProps(biomes, width, height);
+    this.addProps(kinds, codes, width, height, occupiedCells);
     this.addBuildings();
-    this.addWaterSparkle(biomes, width, height);
+    this.addWaterSparkle(codes, width, height);
     this.setupCameraBounds(width, height);
     this.applyAgents();
   }
 
-  private addProps(biomes: BiomeCode[][], width: number, height: number) {
+  /** Slowly alternates the deep-water frames so the sea feels alive. */
+  private startWaterAnimation() {
+    if (!this.waterCells.length) return;
+    this.waterTimer = this.time.addEvent({
+      delay: 700,
+      loop: true,
+      callback: () => {
+        const layer = this.groundLayer;
+        if (!layer) return;
+        this.waterFlip = !this.waterFlip;
+        const index = this.waterFlip ? this.waterAltIndex : this.waterBaseIndex;
+        for (const cell of this.waterCells) {
+          layer.putTileAt(index, cell.x, cell.y, false);
+        }
+      },
+    });
+  }
+
+  private addProps(
+    kinds: GroundKind[][],
+    codes: BiomeCode[][],
+    width: number,
+    height: number,
+    occupiedCells: Set<string>
+  ) {
     this.propCount = 0;
-    const occupiedCells = new Set(this.buildings.map((b) => `${b.position.x},${b.position.y}`));
 
     for (let x = 0; x < width; x++) {
       for (let y = 0; y < height; y++) {
         if (occupiedCells.has(`${x},${y}`)) continue;
-        const code = biomes[y]?.[x];
-        if (!code || code === "w" || code === "c") continue;
+        const kind = kinds[y]?.[x];
+        if (!kind || kind === "deepWater" || kind === "shallowWater") continue;
+        if (kind === "road") continue;
+        const code = codes[y]?.[x] ?? "p";
 
         const roll = hash01(x, y, 7);
         const px = x * TILE + TILE / 2;
         const py = y * TILE + TILE;
         let frame: number | null = null;
 
-        if (code === "f") {
+        if (kind === "plaza") {
+          if (roll < 0.06) frame = PROP_FRAMES.well;
+          else if (roll < 0.16) frame = PROP_FRAMES.bench;
+        } else if (kind === "yard") {
+          // City garden blocks.
+          if (roll < 0.1) frame = PROP_FRAMES.flowers;
+          else if (roll < 0.15) frame = PROP_FRAMES.bush;
+          else if (roll < 0.18) frame = PROP_FRAMES.oak;
+          else if (roll < 0.21) frame = PROP_FRAMES.bench;
+        } else if (kind === "sidewalk") {
+          if ((x + y) % 4 === 0 && roll < 0.55) frame = PROP_FRAMES.lamp;
+          else if (roll > 0.95) frame = PROP_FRAMES.bench;
+        } else if (kind === "shore") {
+          if (roll < 0.03) frame = PROP_FRAMES.rock;
+        } else if (code === "f") {
           if (roll < 0.16) frame = PROP_FRAMES.oak;
           else if (roll < 0.24) frame = PROP_FRAMES.pine;
           else if (roll < 0.28) frame = PROP_FRAMES.bush;
         } else if (code === "p") {
-          if (roll < 0.018) frame = PROP_FRAMES.oak;
-          else if (roll < 0.032) frame = PROP_FRAMES.bush;
-          else if (roll < 0.07) frame = PROP_FRAMES.flowers;
-          else if (roll < 0.078) frame = PROP_FRAMES.rock;
+          if (roll < 0.024) frame = PROP_FRAMES.oak;
+          else if (roll < 0.04) frame = PROP_FRAMES.bush;
+          else if (roll < 0.08) frame = PROP_FRAMES.flowers;
+          else if (roll < 0.09) frame = PROP_FRAMES.rock;
         } else if (code === "m") {
           if (roll < 0.05) frame = PROP_FRAMES.rock;
         } else if (code === "d") {
           if (roll < 0.035) frame = PROP_FRAMES.cactus;
+          else if (roll < 0.09) frame = PROP_FRAMES.dryBush;
         }
 
         if (frame === null) continue;
         const sprite = this.add.image(px, py, "props", frame);
         sprite.setOrigin(0.5, 1);
-        sprite.setDepth(py - 1);
+        sprite.setDepth(py);
+        if (TALL_PROPS.has(frame)) {
+          const w = Math.min(sprite.width * 0.6, 26);
+          const shadow = this.add.ellipse(px, py - 1, w, 7, 0x000000, 0.25);
+          shadow.setDepth(py - 0.1);
+        }
         this.propCount += 1;
       }
     }
@@ -238,21 +437,21 @@ export class WorldScene extends Phaser.Scene {
       const py = building.position.y * TILE + TILE;
       const sprite = this.add.image(px, py, key);
       sprite.setOrigin(0.5, 1);
-      sprite.setDepth(py - 2);
+      sprite.setDepth(py);
 
       // Soft contact shadow keeps buildings glued to the ground.
       const w = sprite.width * 0.8;
-      const shadow = this.add.ellipse(px, py - 2, w, 8, 0x000000, 0.28);
-      shadow.setDepth(py - 3);
+      const shadow = this.add.ellipse(px, py - 1, w, 8, 0x000000, 0.3);
+      shadow.setDepth(py - 0.1);
     }
   }
 
-  private addWaterSparkle(biomes: BiomeCode[][], width: number, height: number) {
+  private addWaterSparkle(codes: BiomeCode[][], width: number, height: number) {
     for (let x = 0; x < width; x++) {
       for (let y = 0; y < height; y++) {
-        if (biomes[y]?.[x] !== "w") continue;
+        if (codes[y]?.[x] !== "w") continue;
         if (hash01(x, y, 101) > 0.06) continue;
-        const sparkle = this.add.circle(x * TILE + TILE / 2, y * TILE + TILE / 2, 2, 0x8fc3e8, 0.7);
+        const sparkle = this.add.circle(x * TILE + TILE / 2, y * TILE + TILE / 2, 2, 0xa8d8f0, 0.7);
         sparkle.setAlpha(0);
         sparkle.setDepth(1);
         this.tweens.add({
@@ -361,7 +560,7 @@ export class WorldScene extends Phaser.Scene {
     const frame = this.agentFrameIndex(agent) * 2;
 
     const shadow = this.add.ellipse(target.x, target.y - 2, 18, 7, 0x000000, 0.32);
-    shadow.setDepth(target.y - 4);
+    shadow.setDepth(target.y - 0.05);
 
     const sprite = this.add.sprite(target.x, target.y, "agents", frame) as AgentSprite;
     sprite.setOrigin(0.5, 1);
@@ -369,7 +568,7 @@ export class WorldScene extends Phaser.Scene {
     sprite.moving = false;
     sprite.baseY = target.y;
     sprite.shadow = shadow;
-    sprite.setDepth(target.y - 1);
+    sprite.setDepth(target.y + 0.5);
 
     const nameText = this.add
       .text(target.x, target.y - 30, agent.name, {
