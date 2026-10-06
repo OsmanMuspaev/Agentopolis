@@ -2,13 +2,17 @@
 
 import asyncio
 import random
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from app.core.config import get_settings
+from app.domain.agents.llm import llm_client
 from app.domain.agents.service import agent_service
 from app.domain.world.models import BiomeType
 from app.domain.world.service import world_service
 from app.infrastructure.websocket.manager import connection_manager
+
+if TYPE_CHECKING:
+    from app.domain.agents.models import Agent
 
 BIOME_LABELS = {
     BiomeType.PLAINS: "равнины",
@@ -60,11 +64,16 @@ GOAL_HINTS = [
     "Поговорить с соседями",
 ]
 
+THOUGHT_KINDS = ("observation", "plan", "reflection")
 THOUGHT_WEIGHTS = (0.4, 0.3, 0.3)  # observation, plan, reflection
 
 
+def _pick_kind(rnd: random.Random) -> str:
+    return rnd.choices(THOUGHT_KINDS, weights=THOUGHT_WEIGHTS)[0]
+
+
 def _pick_thought(rnd: random.Random, biome: BiomeType) -> tuple[str, str]:
-    kind = rnd.choices(["observation", "plan", "reflection"], weights=THOUGHT_WEIGHTS)[0]
+    kind = _pick_kind(rnd)
     place = BIOME_NAMES.get(biome, "мире")
     if kind == "observation":
         text = f"{rnd.choice(OBSERVATIONS)} ({place})"
@@ -73,6 +82,20 @@ def _pick_thought(rnd: random.Random, biome: BiomeType) -> tuple[str, str]:
     else:
         text = rnd.choice(REFLECTIONS)
     return text, kind
+
+
+def _llm_context(agent: "Agent", biome: BiomeType) -> str:
+    place = BIOME_LABELS.get(biome, "дикие земли")
+    parts = [
+        f"Ты {agent.name} в Агентополисе.",
+        f"Сейчас: {place}, энергия {agent.energy}/100, здоровье {agent.health}/100,"
+        f" настроение {agent.happiness}/100.",
+    ]
+    if agent.current_goal:
+        parts.append(f"Текущая цель: {agent.current_goal}.")
+    if agent.personality:
+        parts.append(f"Характер: {agent.personality}.")
+    return " ".join(parts)
 
 
 def _step_target(x: int, y: int, rnd: random.Random) -> tuple[int, int]:
@@ -91,6 +114,9 @@ async def _broadcast(msg_type: str, payload: dict[str, Any]) -> None:
 
 
 async def tick(rnd: random.Random) -> None:
+    # separate budgets keep thoughts from starving goal generation
+    thought_budget = 1
+    goal_budget = 1
     for agent in agent_service.get_all_agents():
         moved = False
 
@@ -127,17 +153,34 @@ async def tick(rnd: random.Random) -> None:
 
         thought_sent = False
         if rnd.random() < 0.3:
-            text, kind = _pick_thought(rnd, biome)
+            text: str | None = None
+            if thought_budget > 0 and llm_client.available:
+                thought_budget -= 1
+                text = await llm_client.thought(_llm_context(agent, biome))
+            if text is None:
+                text, kind = _pick_thought(rnd, biome)
+            else:
+                kind = _pick_kind(rnd)
             thought = agent_service.add_thought(agent.id, text, kind)
             await _broadcast("agent:think", agent_service.thought_to_shared(thought))
             thought_sent = True
 
         goal_sent = False
         if rnd.random() < 0.08 or (agent.current_goal is None):
-            description = rnd.choice(GOAL_HINTS)
+            description: str | None = None
+            priority = rnd.randint(3, 8)
+            if goal_budget > 0 and llm_client.available:
+                goal_budget -= 1
+                parsed = await llm_client.goal(_llm_context(agent, biome))
+                if parsed is not None:
+                    description, goal_kind = parsed
+                    if goal_kind == "rest":
+                        priority = 7
+            if description is None:
+                description = rnd.choice(GOAL_HINTS)
             if agent.current_goal != description:
                 agent.current_goal = description
-                goal = agent_service.create_goal(agent.id, description, priority=rnd.randint(3, 8))
+                goal = agent_service.create_goal(agent.id, description, priority=priority)
                 agent_service.update_goal(goal.id, status="active")
                 await _broadcast(
                     "agent:goal",

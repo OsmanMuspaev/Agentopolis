@@ -12,10 +12,12 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/agentopolis"
     redis_url: str = "redis://localhost:6379/0"
 
-    openai_api_key: str = ""
-    openai_base_url: str = "https://api.openai.com/v1"
-    openai_model: str = "gpt-4o-mini"
-    openai_temperature: float = 0.7
+    llm_enabled: bool = True
+    llm_base_url: str = "http://localhost:11434/v1"
+    llm_model: str = "qwen2.5:1.5b"
+    llm_api_key: str = "ollama"
+    llm_timeout: float = 5.0
+    llm_temperature: float = 0.5
 
     world_width: int = 100
     world_height: int = 100
