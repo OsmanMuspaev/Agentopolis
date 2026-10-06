@@ -57,6 +57,12 @@ npm run dev
 
 Открыть: http://localhost:5173
 
+Локальная LLM для мыслей и целей (опционально; без неё работают шаблоны):
+
+```bash
+ollama pull qwen2.5:1.5b   # уже скачана в этой среде
+```
+
 ## API
 
 - `GET /health` — health check
@@ -81,10 +87,12 @@ npm run dev
 - UI: карта (Phaser) с пляжами, мелководьем, анимацией воды и тенями, панель агента,
   лента событий, внедрение событий из чата
 - Ассеты генерируются локально (`tools/generate_assets.py`, Pillow) — без API-ключей
+- LLM-агенты: мысли и цели через OpenAI-совместимый API локальной модели
+  (Ollama, `qwen2.5:1.5b`, настройки `LLM_*` в `.env`); при недоступности
+  эндпоинта — автоматический откат на шаблоны (circuit breaker)
 
 Планируется (кода пока нет):
 
-- LLM-агенты — мысли и цели через OpenAI-совместимый API (сейчас работают шаблоны)
 - Персистентность в PostgreSQL/Redis — сейчас состояние живёт в памяти процесса
 
 ## WebSocket протокол
@@ -126,11 +134,12 @@ refactor(shared): unify AgentState schema
 ## Разработка
 
 ```bash
-# Backend (инструменты запускаются в контейнере)
-docker compose exec -T backend ruff check .
-docker compose exec -T backend black --check .
-docker compose exec -T backend mypy --strict .
-docker compose exec -T backend python -m pytest tests -q
+# Backend (venv: uv sync --extra dev)
+cd backend
+.venv/bin/ruff check .
+.venv/bin/black --check .
+.venv/bin/mypy --strict .
+.venv/bin/python -m pytest tests -q
 
 # Frontend
 cd frontend
