@@ -17,24 +17,27 @@
     "rock_snow": 12,
     "sand_ripple": 13,
     "cobble_alt": 14,
-    "forest_floor_alt": 15
+    "forest_floor_alt": 15,
+    "water_shallow": 16,
+    "rock_alt": 17,
+    "cobble_plaza": 18
   },
   "buildings": {
     "house": {
-      "width": 32,
-      "height": 32
+      "width": 40,
+      "height": 40
     },
     "tavern": {
       "width": 48,
       "height": 48
     },
     "workshop": {
-      "width": 32,
-      "height": 32
+      "width": 40,
+      "height": 40
     },
     "tower": {
       "width": 32,
-      "height": 48
+      "height": 56
     },
     "farm": {
       "width": 32,
