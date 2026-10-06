@@ -1,0 +1,18 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "instructions": ["AGENTS.md"],
+  "mcp": {
+    "pixel-draw": {
+      "type": "local",
+      "command": [
+        "npx",
+        "-y",
+        "pxcli-mcp",
+        "--export-dir",
+        "/Users/osman-nyri/Проекты/Agentopolis/frontend/public/assets/generated"
+      ],
+      "enabled": true,
+      "timeout": 60000
+    }
+  }
+}
