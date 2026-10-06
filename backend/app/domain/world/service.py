@@ -1,3 +1,4 @@
+import math
 import random
 from typing import TYPE_CHECKING, Any
 
@@ -107,6 +108,18 @@ class WorldService:
         for text, params in seeds:
             self._events.append(self._create_event(self._classify_event(text), text, params))
 
+    @staticmethod
+    def _lake_depth(x: int, y: int) -> float:
+        """Depth (>0 means water) of the two named lakes with organic edges.
+
+        The southern lake laps against the south-west edge of the city and
+        forms a small bay; the northern one is an alpine pond in the mountains.
+        """
+        wobble = (_fbm(x, y, seed=777) - 0.5) * 4.0
+        bay = 7.0 - math.sqrt((x - 39) ** 2 + (y - 61) ** 2) + wobble
+        pond = 4.5 - math.sqrt((x - 64) ** 2 + (y - 38) ** 2) + wobble
+        return max(bay, pond)
+
     def _tile_biome(self, x: int, y: int) -> BiomeType:
         dist = ((x - CITY_CENTER[0]) ** 2 + (y - CITY_CENTER[1]) ** 2) ** 0.5
         if dist <= CITY_RADIUS:
@@ -119,6 +132,8 @@ class WorldService:
         if dist <= CITY_RADIUS + 6 and elevation < 0.62:
             elevation = 0.62
 
+        if self._lake_depth(x, y) > 1.0:
+            return BiomeType.WATER
         if elevation < 0.34:
             return BiomeType.WATER
         if elevation < 0.39:
