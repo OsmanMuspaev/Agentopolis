@@ -2,6 +2,8 @@ import type {
   Agent,
   AgentGoal,
   AgentThought,
+  Building,
+  MapInfo,
   WorldEvent,
   WorldSnapshot,
 } from "@agentopolis/shared-types";
@@ -12,6 +14,8 @@ interface AgentState {
   thoughts: AgentThought[];
   goals: AgentGoal[];
   events: WorldEvent[];
+  map: MapInfo | null;
+  buildings: Building[];
   selectedAgentId: string | null;
   isConnected: boolean;
   lastSync: Date | null;
@@ -20,9 +24,10 @@ interface AgentState {
 interface AgentActions {
   setAgents: (agents: Agent[]) => void;
   updateAgent: (agent: Agent) => void;
+  moveAgent: (id: string, x: number, y: number) => void;
   removeAgent: (id: string) => void;
   addThought: (thought: AgentThought) => void;
-  updateGoal: (goal: AgentGoal) => void;
+  upsertGoal: (goal: AgentGoal) => void;
   setEvents: (events: WorldEvent[]) => void;
   addEvent: (event: WorldEvent) => void;
   setSelectedAgent: (id: string | null) => void;
@@ -36,6 +41,8 @@ const initialState: AgentState = {
   thoughts: [],
   goals: [],
   events: [],
+  map: null,
+  buildings: [],
   selectedAgentId: null,
   isConnected: false,
   lastSync: null,
@@ -56,6 +63,15 @@ export const useAgentStore = create<AgentState & AgentActions>((set) => ({
       return { agents: newAgents };
     }),
 
+  moveAgent: (id, x, y) =>
+    set((state) => {
+      const current = state.agents.get(id);
+      if (!current || (current.position.x === x && current.position.y === y)) return state;
+      const newAgents = new Map(state.agents);
+      newAgents.set(id, { ...current, position: { x, y } });
+      return { agents: newAgents };
+    }),
+
   removeAgent: (id) =>
     set((state) => {
       const newAgents = new Map(state.agents);
@@ -68,10 +84,17 @@ export const useAgentStore = create<AgentState & AgentActions>((set) => ({
       thoughts: [...state.thoughts.slice(-99), thought],
     })),
 
-  updateGoal: (goal) =>
-    set((state) => ({
-      goals: state.goals.map((g) => (g.id === goal.id ? goal : g)),
-    })),
+  upsertGoal: (goal) =>
+    set((state) => {
+      const index = state.goals.findIndex((g) => g.id === goal.id);
+      if (index === -1) {
+        const goals = [...state.goals, goal];
+        return { goals: goals.length > 200 ? goals.slice(-150) : goals };
+      }
+      const goals = [...state.goals];
+      goals[index] = goal;
+      return { goals };
+    }),
 
   setEvents: (events) => set({ events }),
 
@@ -85,11 +108,13 @@ export const useAgentStore = create<AgentState & AgentActions>((set) => ({
   setConnected: (connected) => set({ isConnected: connected }),
 
   applySnapshot: (snapshot) =>
-    set({
+    set((state) => ({
       agents: new Map(snapshot.agents.map((a: Agent) => [a.id, a])),
       events: snapshot.events,
+      map: snapshot.map ?? state.map,
+      buildings: snapshot.buildings ?? state.buildings,
       lastSync: new Date(snapshot.timestamp),
-    }),
+    })),
 
   clear: () => set(initialState),
 }));

@@ -25,8 +25,8 @@ export function ChatInput({ onInjectEvent, className }: ChatInputProps) {
     e.preventDefault();
     if (!input.trim()) return;
 
-    const { event, params } = parseEvent(input);
-    onInjectEvent(event, params);
+    const params = parseEvent(input);
+    onInjectEvent(input, params);
     setHistory((prev) => [input, ...prev].slice(0, 20));
     setInput("");
     setShowExamples(false);
@@ -35,31 +35,32 @@ export function ChatInput({ onInjectEvent, className }: ChatInputProps) {
 
   const parseEvent = (text: string) => {
     const lower = text.toLowerCase();
-    let event = "custom";
+    let kind = "custom";
     const params: Record<string, unknown> = { raw: text };
 
     if (lower.includes("дожд") || lower.includes("rain")) {
-      event = "weather";
+      kind = "weather";
       params.type = "rain";
       params.severity = lower.includes("сильный") ? 8 : 5;
     } else if (lower.includes("ресурс") || lower.includes("resource")) {
-      event = "resource";
+      kind = "resource";
       params.type = "rare";
     } else if (lower.includes("праздник") || lower.includes("festival")) {
-      event = "festival";
+      kind = "festival";
     } else if (lower.includes("монстр") || lower.includes("monster")) {
-      event = "disaster";
+      kind = "disaster";
       params.type = "monster_invasion";
       params.severity = 9;
     } else if (lower.includes("караван") || lower.includes("caravan")) {
-      event = "resource";
+      kind = "resource";
       params.type = "trade";
     } else if (lower.includes("лаборатор") || lower.includes("lab")) {
-      event = "custom";
+      kind = "custom";
       params.type = "breakthrough";
     }
 
-    return { event, params };
+    params.kind = kind;
+    return params;
   };
 
   const handleExampleClick = (example: string) => {

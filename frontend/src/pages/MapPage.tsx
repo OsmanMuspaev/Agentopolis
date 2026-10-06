@@ -11,81 +11,210 @@ import { cn } from "@/lib/utils";
 import { AgentPanel } from "@/widgets/AgentPanel/AgentPanel";
 import { ChatInput } from "@/widgets/ChatInput/ChatInput";
 import { WorldMap } from "@/widgets/WorldMap/WorldMap";
+import type { WorldEvent } from "@agentopolis/shared-types";
+import { useCallback, useMemo, useState } from "react";
+
+/** Frame indexes inside /assets/icons.png */
+const EVENT_ICON: Record<WorldEvent["type"], number> = {
+  weather: 3,
+  disaster: 4,
+  festival: 5,
+  resource: 6,
+  custom: 7,
+};
+
+const EVENT_ACCENT: Record<WorldEvent["type"], string> = {
+  weather: "text-pixel-blue-400",
+  disaster: "text-pixel-red-400",
+  festival: "text-pixel-amber-400",
+  resource: "text-pixel-green-400",
+  custom: "text-pixel-purple-400",
+};
+
+function PixelIcon({ frame, size = 16 }: { frame: number; size?: number }) {
+  return (
+    <span
+      aria-hidden
+      className="pixelated inline-block shrink-0"
+      style={{
+        width: size,
+        height: size,
+        backgroundImage: "url(/assets/icons.png)",
+        backgroundPosition: `-${frame * 16}px 0`,
+        backgroundSize: "auto 100%",
+      }}
+    />
+  );
+}
 
 export function MapPage() {
   const { injectEvent } = useWebSocket();
-  const agents = useAgentStore((s) => Array.from(s.agents.values()));
+  const agentsMap = useAgentStore((s) => s.agents);
+  const map = useAgentStore((s) => s.map);
+  const buildings = useAgentStore((s) => s.buildings);
+  const setSelectedAgent = useAgentStore((s) => s.setSelectedAgent);
   const selectedAgent = useSelectedAgent();
   const thoughts = useAgentThoughts(selectedAgent?.id);
   const goals = useAgentGoals(selectedAgent?.id);
   const events = useWorldEvents();
   const isConnected = useConnectionStatus();
-  const setSelectedAgent = useAgentStore((s) => s.setSelectedAgent);
+  const [showScanlines, setShowScanlines] = useState(true);
 
-  const handleAgentSelect = (agent: typeof selectedAgent) => {
-    setSelectedAgent(agent?.id || null);
+  const agents = useMemo(() => Array.from(agentsMap.values()), [agentsMap]);
+  const lastEvent = events.length > 0 ? (events[events.length - 1] as WorldEvent) : null;
+
+  const handleAgentSelect = useCallback(
+    (agent: { id: string } | null) => {
+      setSelectedAgent(agent?.id ?? null);
+    },
+    [setSelectedAgent]
+  );
+
+  const handleInjectEvent = useCallback(
+    (event: string, params?: Record<string, unknown>) => {
+      injectEvent(event, params);
+    },
+    [injectEvent]
+  );
+
+  const handleSave = () => {
+    const snapshot = {
+      savedAt: new Date().toISOString(),
+      agents,
+      events,
+      buildings,
+      map,
+    };
+    const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `agentopolis-${Date.now()}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
-  const handleInjectEvent = (event: string, params?: Record<string, unknown>) => {
-    injectEvent(event, params);
-  };
+  const feed = [...events].reverse().slice(0, 6);
 
   return (
-    <div className="min-h-screen bg-pixel-darker pixel-font-body flex flex-col">
-      <header className="header pixel-border-b px-4 py-3 flex items-center justify-between">
+    <div className="h-screen bg-pixel-darker pixel-font-body flex flex-col overflow-hidden">
+      <header className="header pixel-border-b px-4 py-2 flex items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <h1 className="pixel-font-display text-lg text-pixel-red-400">AGENTOPOLIS</h1>
+          <h1 className="pixel-font-display text-base text-pixel-red-400 glow-red tracking-wider">
+            AGENTOPOLIS
+          </h1>
           <div className="hidden md:flex items-center gap-2 pixel-border px-3 py-1">
             <span
               className={cn(
-                "w-2 h-2 rounded-full",
-                isConnected ? "bg-pixel-green-400" : "bg-pixel-red-400"
+                "w-2 h-2",
+                isConnected ? "bg-pixel-green-400 animate-pulse" : "bg-pixel-red-400"
               )}
             />
-            <span className="pixel-font-body text-[8px] text-pixel-muted-foreground">
+            <span className="pixel-font-body text-[10px] text-pixel-muted-foreground">
               {isConnected ? "ONLINE" : "OFFLINE"}
             </span>
           </div>
-          <div className="flex items-center gap-2 pixel-border px-3 py-1">
-            <span className="pixel-font-body text-[8px] text-pixel-secondary">
-              АГЕНТОВ: {agents.length}
+          <div className="flex items-center gap-3 pixel-border px-3 py-1">
+            <span className="pixel-font-body text-[10px] text-pixel-secondary">
+              АГЕНТОВ: <span className="text-pixel-white">{agents.length}</span>
             </span>
-            <span className="pixel-font-body text-[8px] text-pixel-secondary">
-              СОБЫТИЙ: {events.length}
+            <span className="pixel-font-body text-[10px] text-pixel-secondary">
+              СОБЫТИЙ: <span className="text-pixel-white">{events.length}</span>
+            </span>
+            <span className="pixel-font-body text-[10px] text-pixel-secondary">
+              ОБЪЕКТОВ: <span className="text-pixel-white">{buildings.length}</span>
             </span>
           </div>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
-            className="pixel-border px-3 py-1 pixel-font-body text-[8px] hover:bg-pixel-muted"
+            onClick={handleSave}
+            className="pixel-btn pixel-btn-ghost px-3 py-1 pixel-font-body text-[10px]"
           >
             СОХРАНИТЬ
           </button>
           <button
             type="button"
-            className="pixel-border px-3 py-1 pixel-font-body text-[8px] hover:bg-pixel-muted"
+            onClick={() => setShowScanlines((v) => !v)}
+            className="pixel-btn pixel-btn-ghost px-3 py-1 pixel-font-body text-[10px]"
           >
-            НАСТРОЙКИ
+            {showScanlines ? "ЭФФЕКТЫ: ВКЛ" : "ЭФФЕКТЫ: ВЫКЛ"}
           </button>
         </div>
       </header>
 
       <main className="flex-1 flex overflow-hidden">
-        <div className="world-map-container flex-1 min-w-0">
+        <div className="world-map-container flex-1 min-w-0 relative">
           <WorldMap
             agents={agents}
-            selectedAgentId={selectedAgent?.id || null}
+            map={map}
+            buildings={buildings}
+            selectedAgentId={selectedAgent?.id ?? null}
+            lastEvent={lastEvent}
             onAgentSelect={handleAgentSelect}
+            className={showScanlines ? "" : "no-fx"}
           />
+
+          <div className="pointer-events-none absolute left-3 bottom-3 z-30 flex flex-col gap-2 max-w-[360px]">
+            {feed.map((event) => (
+              <div
+                key={event.id}
+                className="event-card pixel-border px-2 py-1 flex items-start gap-2 animate-slide-in"
+              >
+                <PixelIcon frame={EVENT_ICON[event.type] ?? 7} />
+                <div className="min-w-0">
+                  <div
+                    className={cn(
+                      "pixel-font-display text-[8px] uppercase",
+                      EVENT_ACCENT[event.type] ?? "text-pixel-muted-foreground"
+                    )}
+                  >
+                    {event.title}
+                  </div>
+                  <div className="pixel-font-body text-[12px] leading-tight text-pixel-white truncate">
+                    {event.description}
+                  </div>
+                </div>
+                <span className="pixel-font-display text-[8px] text-pixel-muted-foreground ml-auto">
+                  {event.severity}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="pointer-events-none absolute right-3 bottom-3 z-30 pixel-border px-2 py-1 bg-pixel-darker/80 hidden lg:block">
+            <div className="pixel-font-display text-[8px] text-pixel-secondary mb-1">БИОМЫ</div>
+            <div className="grid grid-cols-3 gap-x-3 gap-y-0.5 pixel-font-body text-[11px] text-pixel-muted-foreground">
+              <span className="flex items-center gap-1">
+                <i className="legend-swatch" style={{ background: "#4a7c2a" }} />
+                равнины
+              </span>
+              <span className="flex items-center gap-1">
+                <i className="legend-swatch" style={{ background: "#2a5c1a" }} />
+                лес
+              </span>
+              <span className="flex items-center gap-1">
+                <i className="legend-swatch" style={{ background: "#6a6a6a" }} />
+                горы
+              </span>
+              <span className="flex items-center gap-1">
+                <i className="legend-swatch" style={{ background: "#1a4a7a" }} />
+                вода
+              </span>
+              <span className="flex items-center gap-1">
+                <i className="legend-swatch" style={{ background: "#c2a85c" }} />
+                пустыня
+              </span>
+              <span className="flex items-center gap-1">
+                <i className="legend-swatch" style={{ background: "#5f5f70" }} />
+                город
+              </span>
+            </div>
+          </div>
         </div>
 
-        <aside
-          className={cn(
-            "panel w-80 md:w-96 pixel-border-l flex flex-col",
-            selectedAgent ? "" : "border-l-2 border-pixel-border"
-          )}
-        >
+        <aside className="panel w-80 md:w-96 pixel-border-l flex flex-col">
           <AgentPanel agent={selectedAgent} thoughts={thoughts} goals={goals} />
           <div className="pixel-border-t p-3">
             <ChatInput onInjectEvent={handleInjectEvent} />

@@ -2,6 +2,13 @@ import { type Envelope, type WSMessage, WSMessageSchema } from "@agentopolis/sha
 
 type MessageHandler = (message: WSMessage) => void;
 
+function defaultWsUrl(): string {
+  const explicit = import.meta.env.VITE_WS_URL as string | undefined;
+  if (explicit) return explicit;
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${protocol}//${window.location.host}/ws/connect`;
+}
+
 export class WebSocketClient {
   private ws: WebSocket | null = null;
   private url: string;
@@ -9,24 +16,34 @@ export class WebSocketClient {
   private reconnectAttempts = 0;
   private maxReconnectAttempts = 5;
   private reconnectDelay = 1000;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(url = "ws://localhost:8000/ws") {
+  constructor(url = defaultWsUrl()) {
     this.url = url;
   }
 
   connect(): Promise<void> {
+    if (
+      this.ws &&
+      (this.ws.readyState === WebSocket.CONNECTING || this.ws.readyState === WebSocket.OPEN)
+    ) {
+      return Promise.resolve();
+    }
     return new Promise((resolve, reject) => {
       try {
-        this.ws = new WebSocket(this.url);
+        const socket = new WebSocket(this.url);
+        this.ws = socket;
+        const isCurrent = () => this.ws === socket;
 
-        this.ws.onopen = () => {
+        socket.onopen = () => {
           console.log("[WS] Connected");
           this.reconnectAttempts = 0;
           this.requestSync();
           resolve();
         };
 
-        this.ws.onmessage = (event) => {
+        socket.onmessage = (event) => {
+          if (!isCurrent()) return;
           try {
             const envelope: Envelope<WSMessage> = JSON.parse(event.data);
             const result = WSMessageSchema.safeParse(envelope.message);
@@ -42,14 +59,16 @@ export class WebSocketClient {
           }
         };
 
-        this.ws.onclose = () => {
+        socket.onclose = () => {
+          if (!isCurrent()) return;
           console.log("[WS] Disconnected");
           this.attemptReconnect();
         };
 
-        this.ws.onerror = (error) => {
-          console.error("[WS] Error:", error);
-          reject(error);
+        socket.onerror = () => {
+          if (!isCurrent()) return;
+          console.error("[WS] Connection error");
+          reject(new Error("websocket error"));
         };
       } catch (e) {
         reject(e);
@@ -67,7 +86,10 @@ export class WebSocketClient {
     const delay = this.reconnectDelay * 2 ** (this.reconnectAttempts - 1);
     console.log(`[WS] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
 
-    setTimeout(() => this.connect(), delay);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connect().catch(() => {});
+    }, delay);
   }
 
   private requestSync() {
@@ -101,8 +123,13 @@ export class WebSocketClient {
   }
 
   disconnect() {
-    this.ws?.close();
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    const socket = this.ws;
     this.ws = null;
+    socket?.close();
   }
 
   get isConnected() {

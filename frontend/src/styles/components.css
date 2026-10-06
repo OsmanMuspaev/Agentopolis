@@ -1,0 +1,154 @@
+/* Layout + component styles for the Agentopolis shell. */
+
+.header {
+  background: linear-gradient(180deg, #171730 0%, #12121f 100%);
+  box-shadow: 0 2px 0 #000000, 0 4px 12px rgb(0 0 0 / 45%);
+  z-index: var(--z-ui-base);
+}
+
+.panel {
+  background: var(--color-background-secondary);
+  min-height: 0;
+}
+
+.panel-header {
+  background: var(--color-background-tertiary);
+}
+
+.world-map-container {
+  position: relative;
+  background: var(--color-pixel-darker);
+  min-height: 0;
+}
+
+.pixel-border-b {
+  border-bottom: 2px solid var(--color-border);
+}
+
+.pixel-border-t {
+  border-top: 2px solid var(--color-border);
+}
+
+.pixel-border-l {
+  border-left: 2px solid var(--color-border);
+}
+
+.pixel-border-r {
+  border-right: 2px solid var(--color-border);
+}
+
+.chat-input {
+  background: var(--color-card);
+}
+
+/* Buttons ------------------------------------------------------------------ */
+.pixel-btn {
+  border: 2px solid var(--color-border);
+  background: var(--color-card);
+  color: var(--color-foreground);
+  box-shadow: var(--shadow-pixel-sm);
+  transition: transform var(--duration-fast) steps(2), background var(--duration-fast) linear;
+}
+
+.pixel-btn:hover {
+  background: var(--color-card-hover);
+  border-color: var(--color-border-bright);
+}
+
+.pixel-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+}
+
+.pixel-btn-ghost {
+  background: transparent;
+}
+
+.pixel-btn-primary {
+  background: var(--color-primary);
+  border-color: var(--color-primary-hover);
+  color: var(--color-primary-foreground);
+}
+
+/* Event feed --------------------------------------------------------------- */
+.event-card {
+  background: rgb(15 15 26 / 92%);
+  max-width: 360px;
+  animation: slide-in 180ms steps(4);
+}
+
+.legend-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  box-shadow: 1px 1px 0 #000;
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(-12px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-slide-in {
+  animation: slide-in 180ms steps(4);
+}
+
+/* Stat bars ---------------------------------------------------------------- */
+.stat-bar {
+  height: 8px;
+  background: #101024;
+  border: 1px solid var(--color-border);
+  box-shadow: inset 0 0 0 1px #000;
+}
+
+.stat-bar > span {
+  display: block;
+  height: 100%;
+  transition: width 240ms steps(8);
+}
+
+/* CRT-ish overlay ---------------------------------------------------------- */
+.scanlines {
+  background: repeating-linear-gradient(to bottom, rgb(0 0 0 / 16%) 0 1px, rgb(0 0 0 / 0%) 1px 3px);
+  mix-blend-mode: multiply;
+  opacity: 0.55;
+}
+
+.vignette {
+  background: radial-gradient(ellipse at center, rgb(0 0 0 / 0%) 45%, rgb(0 0 0 / 42%) 100%);
+}
+
+.no-fx .scanlines,
+.no-fx .vignette {
+  display: none;
+}
+
+/* Scrollbar ---------------------------------------------------------------- */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-background);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-muted);
+  border: none;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-border-bright);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-muted) var(--color-track, var(--color-background));
+}

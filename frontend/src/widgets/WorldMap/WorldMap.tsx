@@ -1,44 +1,52 @@
 import { WorldScene } from "@/features/world-map/WorldScene";
 import { cn } from "@/lib/utils";
-import type { Agent } from "@agentopolis/shared-types";
+import type { Agent, Building, MapInfo, WorldEvent } from "@agentopolis/shared-types";
 import Phaser from "phaser";
 import { useEffect, useRef, useState } from "react";
 
 interface WorldMapProps {
   agents: Agent[];
+  map: MapInfo | null;
+  buildings: Building[];
   selectedAgentId: string | null;
+  lastEvent: WorldEvent | null;
   onAgentSelect: (agent: Agent | null) => void;
   className?: string;
 }
 
-export function WorldMap({ agents, selectedAgentId, onAgentSelect, className }: WorldMapProps) {
+export function WorldMap({
+  agents,
+  map,
+  buildings,
+  selectedAgentId,
+  lastEvent,
+  onAgentSelect,
+  className,
+}: WorldMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Phaser.Game | null>(null);
   const sceneRef = useRef<WorldScene | null>(null);
+  const selectRef = useRef(onAgentSelect);
+  const flashedEventRef = useRef<string | null>(null);
   const [isReady, setIsReady] = useState(false);
 
+  selectRef.current = onAgentSelect;
+
+  // Create the game exactly once; every later change goes through the scene API.
   useEffect(() => {
-    if (!containerRef.current || gameRef.current) return;
+    const parent = containerRef.current;
+    if (!parent || gameRef.current) return;
 
     const config: Phaser.Types.Core.GameConfig = {
-      type: Phaser.CANVAS,
-      parent: containerRef.current,
-      width: "100%",
-      height: "100%",
+      type: Phaser.AUTO,
+      parent,
       backgroundColor: "#0f0f1a",
       pixelArt: true,
-      antialias: false,
       roundPixels: true,
       scene: [WorldScene],
       scale: {
         mode: Phaser.Scale.RESIZE,
         autoCenter: Phaser.Scale.CENTER_BOTH,
-      },
-      physics: {
-        default: "arcade",
-        arcade: {
-          debug: false,
-        },
       },
       render: {
         pixelArt: true,
@@ -50,33 +58,51 @@ export function WorldMap({ agents, selectedAgentId, onAgentSelect, className }: 
     const game = new Phaser.Game(config);
     gameRef.current = game;
 
-    game.events.once("ready", () => {
+    const readyHandler = () => {
       const scene = game.scene.getScene("WorldScene") as WorldScene;
+      if (!scene) return;
       sceneRef.current = scene;
-      scene.setOnAgentSelect(onAgentSelect);
-      scene.setAgentData(agents);
+      scene.setOnAgentSelect((agent) => selectRef.current(agent));
+      if (import.meta.env.DEV) {
+        (window as unknown as Record<string, unknown>).__agentopolisScene = scene;
+      }
       setIsReady(true);
-    });
+    };
+
+    game.events.once("ready", readyHandler);
 
     return () => {
       game.destroy(true);
       gameRef.current = null;
       sceneRef.current = null;
+      if (import.meta.env.DEV) {
+        (window as unknown as Record<string, unknown>).__agentopolisScene = undefined;
+      }
       setIsReady(false);
     };
-  }, [onAgentSelect, agents]);
+  }, []);
 
   useEffect(() => {
-    if (!sceneRef.current || !isReady) return;
-    sceneRef.current.setAgentData(agents);
-  }, [agents, isReady]);
+    if (!isReady) return;
+    sceneRef.current?.setWorld(map, buildings);
+  }, [isReady, map, buildings]);
 
   useEffect(() => {
-    if (!sceneRef.current || !isReady) return;
-    if (selectedAgentId) {
-      sceneRef.current.centerOnAgent(selectedAgentId);
-    }
-  }, [selectedAgentId, isReady]);
+    if (!isReady) return;
+    sceneRef.current?.syncAgents(agents);
+  }, [isReady, agents]);
+
+  useEffect(() => {
+    if (!isReady) return;
+    sceneRef.current?.selectById(selectedAgentId);
+  }, [isReady, selectedAgentId]);
+
+  useEffect(() => {
+    if (!isReady || !lastEvent) return;
+    if (flashedEventRef.current === lastEvent.id) return;
+    flashedEventRef.current = lastEvent.id;
+    sceneRef.current?.flashEvent(lastEvent);
+  }, [isReady, lastEvent]);
 
   return (
     <div
@@ -92,6 +118,8 @@ export function WorldMap({ agents, selectedAgentId, onAgentSelect, className }: 
           </div>
         </div>
       )}
+      <div className="scanlines pointer-events-none absolute inset-0 z-20" />
+      <div className="vignette pointer-events-none absolute inset-0 z-20" />
     </div>
   );
 }

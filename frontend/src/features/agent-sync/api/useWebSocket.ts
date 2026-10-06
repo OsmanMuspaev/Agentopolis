@@ -5,7 +5,9 @@ import { wsClient } from "./websocket";
 
 export function useWebSocket() {
   const updateAgent = useAgentStore((s) => s.updateAgent);
+  const moveAgent = useAgentStore((s) => s.moveAgent);
   const addThought = useAgentStore((s) => s.addThought);
+  const upsertGoal = useAgentStore((s) => s.upsertGoal);
   const addEvent = useAgentStore((s) => s.addEvent);
   const setConnected = useAgentStore((s) => s.setConnected);
   const applySnapshot = useAgentStore((s) => s.applySnapshot);
@@ -14,25 +16,30 @@ export function useWebSocket() {
     (message: WSMessage) => {
       switch (message.type) {
         case "sync:full":
-          applySnapshot(message.payload as Parameters<typeof applySnapshot>[0]);
+          applySnapshot(message.payload);
           break;
 
         case "agent:spawn":
-          updateAgent(message.payload as Parameters<typeof updateAgent>[0]);
+          updateAgent(message.payload);
           break;
 
         case "agent:move":
+          moveAgent(message.payload.id, message.payload.x, message.payload.y);
           break;
 
         case "agent:think":
-          addThought(message.payload as Parameters<typeof addThought>[0]);
+          addThought(message.payload);
+          break;
+
+        case "agent:goal":
+          upsertGoal(message.payload);
           break;
 
         case "agent:speak":
           break;
 
         case "world:event":
-          addEvent(message.payload as Parameters<typeof addEvent>[0]);
+          addEvent(message.payload);
           break;
 
         case "error":
@@ -40,7 +47,7 @@ export function useWebSocket() {
           break;
       }
     },
-    [updateAgent, addThought, addEvent, applySnapshot]
+    [updateAgent, moveAgent, addThought, upsertGoal, addEvent, applySnapshot]
   );
 
   useEffect(() => {

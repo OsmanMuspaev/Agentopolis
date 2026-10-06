@@ -1,323 +1,640 @@
-import type { Agent, WorldEvent } from "@agentopolis/shared-types";
+import type { Agent, Building, MapInfo, WorldEvent } from "@agentopolis/shared-types";
 import Phaser from "phaser";
+
+const TILE = 32;
+const AGENT_COLORS = 8;
+
+type BiomeCode = "p" | "f" | "m" | "w" | "d" | "c";
+
+interface SceneData {
+  map?: MapInfo | null;
+  buildings?: Building[];
+}
 
 interface AgentSprite extends Phaser.GameObjects.Sprite {
   agentData: Agent;
   nameText: Phaser.GameObjects.Text;
-  thoughtBubble?: Phaser.GameObjects.Container | undefined;
+  shadow: Phaser.GameObjects.Ellipse;
+  bubble?: Phaser.GameObjects.Container | undefined;
+  bubbleText?: Phaser.GameObjects.Text | undefined;
+  moving: boolean;
+  baseY: number;
 }
 
-interface WorldSceneData {
-  agents: Agent[];
-  events: WorldEvent[];
-  tileSize: number;
-  mapWidth: number;
-  mapHeight: number;
+/** Deterministic value in [0, 1). */
+function hash01(x: number, y: number, seed: number): number {
+  let n = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041)) | 0;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  n = n ^ (n >>> 16);
+  return (n >>> 0) / 4294967296;
 }
+
+const PROP_FRAMES = {
+  oak: 0,
+  pine: 1,
+  rock: 2,
+  bush: 3,
+  cactus: 4,
+  lamp: 5,
+  well: 6,
+  flowers: 7,
+} as const;
 
 export class WorldScene extends Phaser.Scene {
   private agents: Map<string, AgentSprite> = new Map();
-  private tileSize = 32;
-  private mapWidth = 100;
-  private mapHeight = 100;
-  private selectedAgent: AgentSprite | null = null;
+  private mapInfo: MapInfo | null = null;
+  private buildings: Building[] = [];
+  private selectedIndex: string | null = null;
   private onAgentSelect: ((agent: Agent | null) => void) | null = null;
+  private tileIndices: Record<string, number> = {};
+  private downPoint = new Phaser.Math.Vector2();
+  private panning = false;
+  private lastPointer = new Phaser.Math.Vector2();
+  private ready = false;
+  private downOnAgent = false;
+  private pendingAgents: Agent[] = [];
+  private propCount = 0;
 
   constructor() {
     super({ key: "WorldScene" });
   }
 
-  init(data: WorldSceneData) {
-    this.tileSize = data.tileSize;
-    this.mapWidth = data.mapWidth;
-    this.mapHeight = data.mapHeight;
+  init(data: SceneData) {
+    if (data.map) this.mapInfo = data.map;
+    if (data.buildings) this.buildings = data.buildings;
   }
 
   preload() {
-    this.load.image("tiles", "/tilesets/basic.png");
-    this.load.atlas("agents", "/sprites/agents.png", "/sprites/agents.json");
-    this.load.image("selection", "/ui/selection.png");
-    this.load.image("thought-bubble", "/ui/thought-bubble.png");
+    this.load.json("manifest", "/assets/manifest.json");
+    this.load.image("tiles", "/assets/tiles.png");
+    this.load.spritesheet("props", "/assets/props.png", {
+      frameWidth: TILE,
+      frameHeight: TILE,
+    });
+    this.load.spritesheet("agents", "/assets/agents.png", {
+      frameWidth: 16,
+      frameHeight: 24,
+    });
+    this.load.spritesheet("icons", "/assets/icons.png", {
+      frameWidth: 16,
+      frameHeight: 16,
+    });
+    this.load.image("selection", "/assets/ui/selection.png");
+    this.load.image("bubble", "/assets/ui/bubble.png");
+    for (const name of ["house", "tavern", "workshop", "tower", "farm"]) {
+      this.load.image(`building_${name}`, `/assets/buildings/${name}.png`);
+    }
   }
 
   create() {
-    this.createMap();
-    this.createAgents();
+    const manifest = this.cache.json.get("manifest") as
+      | { tiles?: Record<string, number> }
+      | undefined;
+    this.tileIndices = manifest?.tiles ?? {};
+
+    this.ready = true;
+    if (this.mapInfo) this.renderWorld();
     this.setupInput();
-    this.setupCamera();
+    if (this.pendingAgents.length) this.applyAgents();
   }
 
-  private createMap() {
-    const graphics = this.add.graphics();
-    graphics.fillStyle(0x1a1a2e);
-    graphics.fillRect(0, 0, this.mapWidth * this.tileSize, this.mapHeight * this.tileSize);
+  // --------------------------------------------------------------------- #
+  // World rendering                                                        #
+  // --------------------------------------------------------------------- #
+  setWorld(map: MapInfo | null, buildings: Building[]) {
+    this.mapInfo = map;
+    this.buildings = buildings;
+    if (this.ready && map) this.renderWorld();
+  }
 
-    for (let x = 0; x < this.mapWidth; x++) {
-      for (let y = 0; y < this.mapHeight; y++) {
-        if ((x + y) % 2 === 0) {
-          graphics.fillStyle(0x1f1f3a);
-          graphics.fillRect(x * this.tileSize, y * this.tileSize, this.tileSize, this.tileSize);
+  private tileIndex(name: string, fallback: number): number {
+    return this.tileIndices[name] ?? fallback;
+  }
+
+  private groundTileFor(code: BiomeCode, x: number, y: number): number {
+    const a = hash01(x, y, 11);
+    const b = hash01(x, y, 29);
+    switch (code) {
+      case "w":
+        return this.tileIndex("water_a", 8) + (a > 0.5 ? 1 : 0);
+      case "f":
+        return a > 0.72
+          ? this.tileIndex("forest_floor_alt", 15)
+          : a > 0.5
+            ? this.tileIndex("forest_floor", 3)
+            : this.tileIndex("grass_b", 1);
+      case "m":
+        return b > 0.78
+          ? this.tileIndex("rock_snow", 12)
+          : a > 0.6
+            ? this.tileIndex("rock", 5)
+            : this.tileIndex("rock", 5) + (b > 0.3 ? 0 : 0);
+      case "d":
+        return a > 0.6 ? this.tileIndex("sand_ripple", 13) : this.tileIndex("sand", 4);
+      case "c": {
+        // A dirt cross-road through the settlement centre.
+        if (x === 50 || y === 50 || (x >= 46 && x <= 54 && (y === 46 || y === 54))) {
+          return this.tileIndex("dirt", 7);
         }
+        return a > 0.5 ? this.tileIndex("cobble_alt", 14) : this.tileIndex("cobble", 6);
       }
+      default:
+        if (a > 0.94) return this.tileIndex("grass_flowers", 2);
+        if (a > 0.75) return this.tileIndex("grass_c", 10);
+        if (a > 0.5) return this.tileIndex("grass_d", 11);
+        return this.tileIndex("grass_a", 0);
     }
-
-    this.add.existing(graphics);
   }
 
-  private createAgents() {
-    const agentColors = [
-      0xff4444, 0x4488ff, 0x44ff44, 0xffcc00, 0xff44ff, 0x44ffff, 0xff8844, 0x88ff44,
-    ] as const;
+  private renderWorld() {
+    const map = this.mapInfo;
+    if (!map) return;
 
-    for (const sprite of this.agents.values()) {
-      sprite.destroy();
-    }
+    this.tweens.killAll();
+    this.children.removeAll();
     this.agents.clear();
 
-    const agentData = (this.registry.get("agentData") as Agent[]) || [];
+    const { width, height, tiles } = map;
+    const grid: number[][] = [];
+    const biomes: BiomeCode[][] = [];
 
-    for (const [index, agent] of agentData.entries()) {
-      const color = agentColors[index % agentColors.length] as number;
-      const sprite = this.createAgentSprite(agent, color);
-      this.agents.set(agent.id, sprite);
+    for (let y = 0; y < height; y++) {
+      const row: number[] = [];
+      const biomeRow: BiomeCode[] = [];
+      for (let x = 0; x < width; x++) {
+        const code = (tiles[x * height + y] ?? "p") as BiomeCode;
+        biomeRow.push(code);
+        row.push(this.groundTileFor(code, x, y));
+      }
+      grid.push(row);
+      biomes.push(biomeRow);
+    }
+
+    const tilemap = this.make.tilemap({
+      tileWidth: TILE,
+      tileHeight: TILE,
+      width,
+      height,
+    });
+    const tileset = tilemap.addTilesetImage("ground", "tiles", TILE, TILE, 0, 0);
+    if (!tileset) return;
+    const layer = tilemap.createBlankLayer("ground", tileset);
+    if (!layer) return;
+    layer.putTilesAt(grid, 0, 0);
+    layer.setDepth(0);
+    void layer;
+
+    this.addProps(biomes, width, height);
+    this.addBuildings();
+    this.addWaterSparkle(biomes, width, height);
+    this.setupCameraBounds(width, height);
+    this.applyAgents();
+  }
+
+  private addProps(biomes: BiomeCode[][], width: number, height: number) {
+    this.propCount = 0;
+    const occupiedCells = new Set(this.buildings.map((b) => `${b.position.x},${b.position.y}`));
+
+    for (let x = 0; x < width; x++) {
+      for (let y = 0; y < height; y++) {
+        if (occupiedCells.has(`${x},${y}`)) continue;
+        const code = biomes[y]?.[x];
+        if (!code || code === "w" || code === "c") continue;
+
+        const roll = hash01(x, y, 7);
+        const px = x * TILE + TILE / 2;
+        const py = y * TILE + TILE;
+        let frame: number | null = null;
+
+        if (code === "f") {
+          if (roll < 0.16) frame = PROP_FRAMES.oak;
+          else if (roll < 0.24) frame = PROP_FRAMES.pine;
+          else if (roll < 0.28) frame = PROP_FRAMES.bush;
+        } else if (code === "p") {
+          if (roll < 0.018) frame = PROP_FRAMES.oak;
+          else if (roll < 0.032) frame = PROP_FRAMES.bush;
+          else if (roll < 0.07) frame = PROP_FRAMES.flowers;
+          else if (roll < 0.078) frame = PROP_FRAMES.rock;
+        } else if (code === "m") {
+          if (roll < 0.05) frame = PROP_FRAMES.rock;
+        } else if (code === "d") {
+          if (roll < 0.035) frame = PROP_FRAMES.cactus;
+        }
+
+        if (frame === null) continue;
+        const sprite = this.add.image(px, py, "props", frame);
+        sprite.setOrigin(0.5, 1);
+        sprite.setDepth(py - 1);
+        this.propCount += 1;
+      }
     }
   }
 
-  private createAgentSprite(agent: Agent, color: number): AgentSprite {
-    const px = agent.position?.x ?? 0;
-    const py = agent.position?.y ?? 0;
-    const x = px * this.tileSize + this.tileSize / 2;
-    const y = py * this.tileSize + this.tileSize / 2;
+  private addBuildings() {
+    for (const building of this.buildings) {
+      const key = `building_${building.type}`;
+      if (!this.textures.exists(key)) continue;
+      const px = building.position.x * TILE + TILE / 2;
+      const py = building.position.y * TILE + TILE;
+      const sprite = this.add.image(px, py, key);
+      sprite.setOrigin(0.5, 1);
+      sprite.setDepth(py - 2);
 
-    const graphics = this.make.graphics({ x: 0, y: 0 });
-    graphics.fillStyle(color);
-    graphics.fillCircle(8, 8, 8);
-    graphics.fillStyle(0x000000);
-    graphics.fillCircle(8, 8, 4);
-    graphics.generateTexture(`agent-${agent.id}`, 16, 16);
-    graphics.destroy();
+      // Soft contact shadow keeps buildings glued to the ground.
+      const w = sprite.width * 0.8;
+      const shadow = this.add.ellipse(px, py - 2, w, 8, 0x000000, 0.28);
+      shadow.setDepth(py - 3);
+    }
+  }
 
-    const sprite = this.add.sprite(x, y, `agent-${agent.id}`) as AgentSprite;
-    sprite.agentData = agent;
-    sprite.setDepth(10);
+  private addWaterSparkle(biomes: BiomeCode[][], width: number, height: number) {
+    for (let x = 0; x < width; x++) {
+      for (let y = 0; y < height; y++) {
+        if (biomes[y]?.[x] !== "w") continue;
+        if (hash01(x, y, 101) > 0.06) continue;
+        const sparkle = this.add.circle(x * TILE + TILE / 2, y * TILE + TILE / 2, 2, 0x8fc3e8, 0.7);
+        sparkle.setAlpha(0);
+        sparkle.setDepth(1);
+        this.tweens.add({
+          targets: sparkle,
+          alpha: { from: 0, to: 0.55 },
+          duration: 1400 + hash01(x, y, 5) * 1800,
+          yoyo: true,
+          repeat: -1,
+          delay: hash01(x, y, 9) * 2000,
+        });
+      }
+    }
+  }
 
-    const nameText = this.add
-      .text(x, y - 20, agent.name, {
-        fontFamily: "VT323",
-        fontSize: "10px",
-        color: "#ffffff",
-        stroke: "#000000",
-        strokeThickness: 2,
-      })
-      .setOrigin(0.5)
-      .setDepth(11);
-    sprite.nameText = nameText;
+  private setupCameraBounds(width: number, height: number) {
+    const cam = this.cameras.main;
+    cam.setBounds(0, 0, width * TILE, height * TILE);
+    if (!cam.scrollX && !cam.scrollY) {
+      cam.centerOn(50 * TILE, 50 * TILE);
+      cam.setZoom(1.25);
+    }
+  }
 
-    sprite.setInteractive({ useHandCursor: true });
-    sprite.on("pointerdown", () => this.selectAgent(sprite));
-    sprite.on("pointerover", () => this.showAgentTooltip());
-    sprite.on("pointerout", () => this.hideAgentTooltip());
+  // --------------------------------------------------------------------- #
+  // Agents                                                                 #
+  // --------------------------------------------------------------------- #
+  private agentFrameIndex(agent: Agent): number {
+    let hash = 0;
+    for (let i = 0; i < agent.id.length; i++) {
+      hash = (hash * 31 + agent.id.charCodeAt(i)) | 0;
+    }
+    return Math.abs(hash) % AGENT_COLORS;
+  }
+
+  private targetOf(agent: Agent): { x: number; y: number } {
+    return {
+      x: agent.position.x * TILE + TILE / 2,
+      y: agent.position.y * TILE + TILE,
+    };
+  }
+
+  syncAgents(agents: Agent[]) {
+    this.pendingAgents = agents;
+    if (!this.ready) return;
+    this.applyAgents();
+  }
+
+  private applyAgents() {
+    if (!this.ready) return;
+    const agents = this.pendingAgents;
+    const seen = new Set<string>();
+
+    for (const agent of agents) {
+      seen.add(agent.id);
+      const existing = this.agents.get(agent.id);
+      if (!existing) {
+        this.createAgentSprite(agent);
+        continue;
+      }
+      existing.agentData = agent;
+      const target = this.targetOf(agent);
+      const moved =
+        Math.abs(existing.x - target.x) > 0.5 || Math.abs(existing.baseY - target.y) > 0.5;
+      if (moved) this.tweenTo(existing, target, agent);
+      this.refreshBubble(existing);
+    }
+
+    for (const [id, sprite] of this.agents) {
+      if (seen.has(id)) continue;
+      sprite.shadow.destroy();
+      sprite.nameText.destroy();
+      if (sprite.bubble) sprite.bubble.destroy();
+      sprite.destroy();
+      this.agents.delete(id);
+    }
+  }
+
+  private tweenTo(sprite: AgentSprite, target: { x: number; y: number }, agent: Agent) {
+    const from = { x: sprite.x, y: sprite.baseY };
+    const duration = Phaser.Math.Clamp(
+      Phaser.Math.Distance.Between(from.x, from.y, target.x, target.y) * 90,
+      220,
+      900
+    );
+
+    this.tweens.killTweensOf(sprite);
+    sprite.moving = true;
+    sprite.setFrame(this.agentFrameIndex(agent) * 2 + 1);
 
     this.tweens.add({
       targets: sprite,
-      y: y - 3,
-      duration: 1000 + Math.random() * 500,
+      x: target.x,
+      baseY: target.y,
+      duration,
+      ease: "Linear",
+      onComplete: () => {
+        sprite.moving = false;
+        sprite.setFrame(this.agentFrameIndex(agent) * 2);
+        this.refreshBubble(sprite);
+      },
+    });
+  }
+
+  private createAgentSprite(agent: Agent): AgentSprite {
+    const target = this.targetOf(agent);
+    const frame = this.agentFrameIndex(agent) * 2;
+
+    const shadow = this.add.ellipse(target.x, target.y - 2, 18, 7, 0x000000, 0.32);
+    shadow.setDepth(target.y - 4);
+
+    const sprite = this.add.sprite(target.x, target.y, "agents", frame) as AgentSprite;
+    sprite.setOrigin(0.5, 1);
+    sprite.agentData = agent;
+    sprite.moving = false;
+    sprite.baseY = target.y;
+    sprite.shadow = shadow;
+    sprite.setDepth(target.y - 1);
+
+    const nameText = this.add
+      .text(target.x, target.y - 30, agent.name, {
+        fontFamily: "VT323, monospace",
+        fontSize: "14px",
+        color: "#ffffff",
+        stroke: "#141026",
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(1e5);
+    sprite.nameText = nameText;
+
+    sprite.setInteractive({ useHandCursor: true });
+    sprite.on(
+      "pointerdown",
+      (
+        _pointer: Phaser.Input.Pointer,
+        _lx: number,
+        _ly: number,
+        event: Phaser.Types.Input.EventData
+      ) => {
+        event.stopPropagation();
+        this.downOnAgent = true;
+        this.selectAgent(sprite);
+      }
+    );
+
+    this.tweens.add({
+      targets: sprite,
+      y: target.y - 2,
+      duration: 900 + Math.random() * 600,
       yoyo: true,
       repeat: -1,
       ease: "Sine.easeInOut",
     });
 
+    this.agents.set(agent.id, sprite);
     return sprite;
   }
 
-  private setupInput() {
-    this.input.on("pointerdown", (_pointer: Phaser.Input.Pointer) => {
-      const gameObjects = this.children.list;
-      const hasAgent = gameObjects.some((go) => go.getData?.("isAgent"));
-      if (!hasAgent) {
-        this.selectAgent(null);
+  update(_time: number, delta: number) {
+    if (!this.agents.size) return;
+    for (const sprite of this.agents.values()) {
+      if (!sprite.scene) continue;
+      sprite.shadow.setPosition(sprite.x, sprite.baseY - 2);
+      sprite.nameText.setPosition(sprite.x, sprite.baseY - 30);
+      if (sprite.bubble) sprite.bubble.setPosition(sprite.x, sprite.baseY - 46);
+      if (sprite.moving) {
+        const frame = Math.floor(this.time.now / 150) % 2;
+        sprite.setFrame(this.agentFrameIndex(sprite.agentData) * 2 + frame);
+      } else if (sprite.frame.name !== String(this.agentFrameIndex(sprite.agentData) * 2)) {
+        sprite.setFrame(this.agentFrameIndex(sprite.agentData) * 2);
       }
-    });
-
-    this.input.keyboard?.on("keydown-ESC", () => {
-      this.selectAgent(null);
-    });
-  }
-
-  private setupCamera() {
-    this.cameras.main.setBounds(
-      0,
-      0,
-      this.mapWidth * this.tileSize,
-      this.mapHeight * this.tileSize
-    );
-    this.cameras.main.zoom = 1;
-
-    this.input.on(
-      "wheel",
-      (_pointer: Phaser.Input.Pointer, _: unknown, __: unknown, deltaY: number) => {
-        const zoom = Phaser.Math.Clamp(this.cameras.main.zoom - deltaY * 0.001, 0.5, 3);
-        this.cameras.main.zoom = zoom;
-      }
-    );
-
-    this.input.on("pointermove", (pointer: Phaser.Input.Pointer) => {
-      if (pointer.middleButtonDown()) {
-        this.cameras.main.scrollX -= pointer.velocity.x / this.cameras.main.zoom;
-        this.cameras.main.scrollY -= pointer.velocity.y / this.cameras.main.zoom;
-      }
-    });
-  }
-
-  private selectAgent(sprite: AgentSprite | null) {
-    if (this.selectedAgent) {
-      this.selectedAgent.clearTint();
-      this.hideThoughtBubble(this.selectedAgent);
     }
+    void delta;
+  }
 
-    this.selectedAgent = sprite;
-
-    if (sprite) {
-      sprite.setTint(0xffff00);
+  private refreshBubble(sprite: AgentSprite) {
+    if (this.selectedIndex !== sprite.agentData.id) return;
+    if (!sprite.bubble) {
       this.showThoughtBubble(sprite);
-      this.onAgentSelect?.(sprite.agentData);
-    } else {
-      this.onAgentSelect?.(null);
+      return;
     }
+    const goal = sprite.agentData.currentGoal?.trim();
+    sprite.bubbleText?.setText(goal ? `“${goal}”` : "ищу цель…");
   }
 
   private showThoughtBubble(sprite: AgentSprite) {
-    if (sprite.thoughtBubble) return;
+    if (sprite.bubble) return;
+    const goal = sprite.agentData.currentGoal?.trim();
 
-    const bubble = this.add.container(sprite.x, sprite.y - 40);
-    const bg = this.add.graphics();
-    bg.fillStyle(0x0f0f1a, 0.9);
-    bg.lineStyle(2, 0x4488ff);
-    bg.fillRoundedRect(-60, -30, 120, 40, 4);
-    bg.strokeRoundedRect(-60, -30, 120, 40, 4);
-
+    const container = this.add.container(sprite.x, sprite.baseY - 46);
+    const bg = this.add.image(0, 0, "bubble");
     const text = this.add
-      .text(0, -10, sprite.agentData.currentGoal || "Ищу цель...", {
-        fontFamily: "VT323",
-        fontSize: "10px",
-        color: "#4488ff",
-        wordWrap: { width: 110 },
+      .text(0, -4, goal ? `“${goal}”` : "ищу цель…", {
+        fontFamily: "VT323, monospace",
+        fontSize: "15px",
+        color: "#8fc3e8",
         align: "center",
+        wordWrap: { width: 104 },
       })
       .setOrigin(0.5);
+    container.add([bg, text]);
+    container.setDepth(1e6);
+    container.setAlpha(0);
 
-    bubble.add([bg, text]);
-    bubble.setDepth(20);
-    sprite.thoughtBubble = bubble;
+    sprite.bubble = container;
+    sprite.bubbleText = text;
 
     this.tweens.add({
-      targets: bubble,
-      alpha: { from: 0, to: 1 },
-      y: bubble.y - 10,
-      duration: 200,
+      targets: container,
+      alpha: 1,
+      duration: 160,
       ease: "Back.easeOut",
     });
   }
 
   private hideThoughtBubble(sprite: AgentSprite) {
-    if (!sprite.thoughtBubble) return;
-
+    if (!sprite.bubble) return;
+    const bubble = sprite.bubble;
+    sprite.bubble = undefined;
+    sprite.bubbleText = undefined;
     this.tweens.add({
-      targets: sprite.thoughtBubble,
+      targets: bubble,
       alpha: 0,
-      y: sprite.thoughtBubble.y - 10,
-      duration: 150,
-      ease: "Back.easeIn",
-      onComplete: () => {
-        sprite.thoughtBubble?.destroy();
-        sprite.thoughtBubble = undefined;
-      },
+      duration: 120,
+      onComplete: () => bubble.destroy(),
     });
   }
 
-  private showAgentTooltip() {
-    // Tooltip handled by React overlay
-  }
-
-  private hideAgentTooltip() {
-    // Tooltip handled by React overlay
-  }
-
-  updateAgentPosition(agentId: string, x: number, y: number) {
-    const sprite = this.agents.get(agentId);
-    if (!sprite) return;
-
-    const targetX = x * this.tileSize + this.tileSize / 2;
-    const targetY = y * this.tileSize + this.tileSize / 2;
-
-    this.tweens.add({
-      targets: sprite,
-      x: targetX,
-      y: targetY,
-      duration: 500,
-      ease: "Power2.easeOut",
-      onUpdate: () => {
-        sprite.nameText.setPosition(sprite.x, sprite.y - 20);
-        if (sprite.thoughtBubble) {
-          sprite.thoughtBubble.setPosition(sprite.x, sprite.y - 40);
-        }
-      },
-    });
-
-    sprite.agentData.position = { x, y };
-  }
-
-  updateAgentThought(agentId: string, thought: string) {
-    const sprite = this.agents.get(agentId);
-    if (!sprite || !sprite.thoughtBubble) return;
-
-    const text = sprite.thoughtBubble.getAt(1) as Phaser.GameObjects.Text;
-    if (text) {
-      text.setText(thought);
+  private selectAgent(sprite: AgentSprite | null) {
+    if (this.selectedIndex) {
+      const prev = this.agents.get(this.selectedIndex);
+      prev?.clearTint();
+      prev?.setScale(1);
+      if (prev) this.hideThoughtBubble(prev);
     }
-  }
 
-  addAgent(agent: Agent) {
-    const agentColors = [0xff4444, 0x4488ff, 0x44ff44, 0xffcc00] as const;
-    const color = agentColors[this.agents.size % agentColors.length] as number;
-    const sprite = this.createAgentSprite(agent, color);
-    this.agents.set(agent.id, sprite);
-  }
+    this.selectedIndex = sprite?.agentData.id ?? null;
 
-  removeAgent(agentId: string) {
-    const sprite = this.agents.get(agentId);
     if (sprite) {
-      sprite.nameText.destroy();
-      sprite.thoughtBubble?.destroy();
-      sprite.destroy();
-      this.agents.delete(agentId);
+      sprite.setTint(0xffffaa);
+      this.showThoughtBubble(sprite);
+      this.onAgentSelect?.(sprite.agentData);
+    } else {
+      this.cameras.main.stopFollow();
+      this.onAgentSelect?.(null);
     }
   }
 
-  setAgentData(agents: Agent[]) {
-    this.registry.set("agentData", agents);
-    this.createAgents();
+  // --------------------------------------------------------------------- #
+  // Input                                                                  #
+  // --------------------------------------------------------------------- #
+  private setupInput() {
+    this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
+      this.downPoint.set(pointer.x, pointer.y);
+      this.lastPointer.set(pointer.x, pointer.y);
+      this.panning = false;
+    });
+
+    this.input.on("pointermove", (pointer: Phaser.Input.Pointer) => {
+      if (!pointer.isDown) return;
+      const total = Phaser.Math.Distance.Between(
+        this.downPoint.x,
+        this.downPoint.y,
+        pointer.x,
+        pointer.y
+      );
+      if (total > 8) this.panning = true;
+      if (!this.panning) return;
+
+      const cam = this.cameras.main;
+      cam.scrollX -= (pointer.x - this.lastPointer.x) / cam.zoom;
+      cam.scrollY -= (pointer.y - this.lastPointer.y) / cam.zoom;
+      this.lastPointer.set(pointer.x, pointer.y);
+    });
+
+    this.input.on("pointerup", (pointer: Phaser.Input.Pointer) => {
+      const startedOnAgent = this.downOnAgent;
+      this.downOnAgent = false;
+      if (this.panning) return;
+      const hits = this.input.hitTestPointer(pointer) as Phaser.GameObjects.GameObject[];
+      const onAgent = hits.some((obj) => this.agents.has((obj as AgentSprite).agentData?.id ?? ""));
+      if (!onAgent && !startedOnAgent) this.selectAgent(null);
+    });
+
+    this.input.on(
+      "wheel",
+      (_pointer: Phaser.Input.Pointer, _objs: unknown, _dx: number, dy: number) => {
+        const cam = this.cameras.main;
+        const pointer = this.input.activePointer;
+        const before = {
+          x: cam.scrollX + pointer.x / cam.zoom,
+          y: cam.scrollY + pointer.y / cam.zoom,
+        };
+        const zoom = Phaser.Math.Clamp(cam.zoom - dy * 0.0012, 0.5, 3);
+        cam.setZoom(zoom);
+        cam.scrollX = before.x - pointer.x / zoom;
+        cam.scrollY = before.y - pointer.y / zoom;
+      }
+    );
+
+    const keyboard = this.input.keyboard;
+    keyboard?.on("keydown-ESC", () => this.selectAgent(null));
+
+    const pan = { up: false, down: false, left: false, right: false };
+    const bind = (code: string, key: keyof typeof pan) => {
+      keyboard?.on(`keydown-${code}`, () => {
+        pan[key] = true;
+      });
+      keyboard?.on(`keyup-${code}`, () => {
+        pan[key] = false;
+      });
+    };
+    bind("W", "up");
+    bind("S", "down");
+    bind("A", "left");
+    bind("D", "right");
+    bind("UP", "up");
+    bind("DOWN", "down");
+    bind("LEFT", "left");
+    bind("RIGHT", "right");
+
+    this.events.on(Phaser.Scenes.Events.UPDATE, (_t: number, delta: number) => {
+      const dx = (pan.right ? 1 : 0) - (pan.left ? 1 : 0);
+      const dy = (pan.down ? 1 : 0) - (pan.up ? 1 : 0);
+      if (!dx && !dy) return;
+      const cam = this.cameras.main;
+      const speed = ((delta / 16) * 6) / cam.zoom;
+      cam.scrollX += dx * speed;
+      cam.scrollY += dy * speed;
+    });
   }
 
+  // --------------------------------------------------------------------- #
+  // Public API                                                             #
+  // --------------------------------------------------------------------- #
   setOnAgentSelect(callback: (agent: Agent | null) => void) {
     this.onAgentSelect = callback;
   }
 
-  getSelectedAgent(): Agent | null {
-    return this.selectedAgent?.agentData || null;
-  }
-
-  centerOnAgent(agentId: string) {
+  focusAgent(agentId: string) {
     const sprite = this.agents.get(agentId);
     if (sprite) {
-      this.cameras.main.centerOn(sprite.x, sprite.y);
+      this.cameras.main.centerOn(sprite.x, sprite.baseY - 16);
     }
   }
 
-  getWorldBounds() {
-    return {
-      width: this.mapWidth * this.tileSize,
-      height: this.mapHeight * this.tileSize,
-    };
+  agentScreenPositions(): { id: string; x: number; y: number }[] {
+    const cam = this.cameras.main;
+    const view = cam.worldView;
+    return Array.from(this.agents.entries()).map(([id, sprite]) => ({
+      id,
+      x: (sprite.x - view.x) * cam.zoom,
+      y: (sprite.y - view.y) * cam.zoom,
+    }));
+  }
+
+  selectById(agentId: string | null) {
+    if (!agentId) {
+      this.selectAgent(null);
+      return;
+    }
+    const sprite = this.agents.get(agentId);
+    if (sprite && this.selectedIndex !== agentId) this.selectAgent(sprite);
+  }
+
+  flashEvent(event: WorldEvent) {
+    const area = event.affectedArea;
+    const cx = ((area?.x ?? 50) + 0.5) * TILE;
+    const cy = ((area?.y ?? 50) + 0.5) * TILE;
+    const radius = (area?.radius ?? 8) * TILE;
+
+    const ring = this.add.circle(cx, cy, radius, 0x000000, 0);
+    ring.setStrokeStyle(3, 0xff4444, 0.9);
+    ring.setDepth(1e7);
+    ring.setScale(0.04);
+    this.tweens.add({
+      targets: ring,
+      scale: 1,
+      alpha: 0,
+      duration: 950,
+      ease: "Cubic.easeOut",
+      onComplete: () => ring.destroy(),
+    });
   }
 }
