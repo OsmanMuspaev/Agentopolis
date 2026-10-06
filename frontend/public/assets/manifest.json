@@ -1,0 +1,57 @@
+{
+  "tileSize": 32,
+  "columns": 8,
+  "tiles": {
+    "grass_a": 0,
+    "grass_b": 1,
+    "grass_flowers": 2,
+    "forest_floor": 3,
+    "sand": 4,
+    "rock": 5,
+    "cobble": 6,
+    "dirt": 7,
+    "water_a": 8,
+    "water_b": 9,
+    "grass_c": 10,
+    "grass_d": 11,
+    "rock_snow": 12,
+    "sand_ripple": 13,
+    "cobble_alt": 14,
+    "forest_floor_alt": 15
+  },
+  "buildings": {
+    "house": {
+      "width": 32,
+      "height": 32
+    },
+    "tavern": {
+      "width": 48,
+      "height": 48
+    },
+    "workshop": {
+      "width": 32,
+      "height": 32
+    },
+    "tower": {
+      "width": 32,
+      "height": 48
+    },
+    "farm": {
+      "width": 32,
+      "height": 32
+    }
+  },
+  "frameWidth": 16,
+  "frameHeight": 16,
+  "count": 8,
+  "icons": {
+    "heart": 0,
+    "energy": 1,
+    "happy": 2,
+    "weather": 3,
+    "disaster": 4,
+    "festival": 5,
+    "resource": 6,
+    "custom": 7
+  }
+}
