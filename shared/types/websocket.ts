@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AgentSchema, AgentThoughtSchema } from './agent'
+import { AgentSchema, AgentThoughtSchema, AgentGoalSchema } from './agent'
 import { WorldEventSchema } from './world'
 import { WorldSnapshotSchema } from './world'
 
@@ -7,6 +7,7 @@ export const WSMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('agent:spawn'), payload: AgentSchema }),
   z.object({ type: z.literal('agent:move'), payload: z.object({ id: z.string().uuid(), x: z.number(), y: z.number() }) }),
   z.object({ type: z.literal('agent:think'), payload: AgentThoughtSchema }),
+  z.object({ type: z.literal('agent:goal'), payload: AgentGoalSchema }),
   z.object({ type: z.literal('agent:speak'), payload: z.object({ from: z.string().uuid(), to: z.string().uuid(), text: z.string() }) }),
   z.object({ type: z.literal('world:event'), payload: WorldEventSchema }),
   z.object({ type: z.literal('user:inject'), payload: z.object({ event: z.string(), params: z.record(z.unknown()).optional() }) }),

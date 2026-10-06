@@ -42,12 +42,23 @@ export const BuildingSchema = z.object({
 
 export type Building = z.infer<typeof BuildingSchema>
 
+export const MapInfoSchema = z.object({
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  // Row-major biome codes, indexed as tiles[x * height + y].
+  // Codes: p=plains f=forest m=mountain w=water d=desert c=city
+  tiles: z.string(),
+})
+
+export type MapInfo = z.infer<typeof MapInfoSchema>
+
 export const WorldSnapshotSchema = z.object({
   timestamp: z.string().datetime(),
   agents: z.array(z.lazy(() => AgentSchema)),
   events: z.array(WorldEventSchema),
   chunks: z.array(MapChunkSchema),
   buildings: z.array(BuildingSchema),
+  map: MapInfoSchema,
 })
 
 export type WorldSnapshot = z.infer<typeof WorldSnapshotSchema>
