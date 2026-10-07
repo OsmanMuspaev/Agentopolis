@@ -72,7 +72,7 @@
 
 /* Event feed --------------------------------------------------------------- */
 .event-card {
-  background: rgb(15 15 26 / 92%);
+  background: rgb(15 15 26 / 96%);
   max-width: 360px;
   animation: slide-in 180ms steps(4);
 }

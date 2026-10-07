@@ -87,10 +87,10 @@ export function AgentPanel({ agent, thoughts, goals, className }: AgentPanelProp
             </p>
           </div>
         </div>
-        <div className="pixel-font-display text-[8px] text-pixel-secondary text-right shrink-0">
+        <div className="pixel-font-display text-[8px] text-pixel-secondary text-right shrink-0 whitespace-nowrap leading-tight">
           POS
           <br />
-          {agent.position.x},{agent.position.y}
+          {agent.position.x}·{agent.position.y}
         </div>
       </div>
 
@@ -227,7 +227,7 @@ export function AgentPanel({ agent, thoughts, goals, className }: AgentPanelProp
                       <span className="text-pixel-white truncate">{goal.description}</span>
                       <span
                         className={cn(
-                          "pixel-font-display text-[7px] shrink-0",
+                          "pixel-font-display text-[7px] shrink-0 whitespace-nowrap",
                           goal.status === "active" && "text-pixel-green-400",
                           goal.status === "completed" && "text-pixel-blue-400",
                           goal.status === "failed" && "text-pixel-red-400",
