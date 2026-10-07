@@ -17,7 +17,9 @@ interface AgentSprite extends Phaser.GameObjects.Sprite {
   shadow: Phaser.GameObjects.Ellipse;
   bubble?: Phaser.GameObjects.Container | undefined;
   bubbleText?: Phaser.GameObjects.Text | undefined;
+  bubbleHalf?: number | undefined;
   speakBubble?: Phaser.GameObjects.Container | undefined;
+  speakHalf?: number | undefined;
   moving: boolean;
   baseY: number;
 }
@@ -41,6 +43,10 @@ const PROP_FRAMES = {
   flowers: 7,
   bench: 8,
   dryBush: 9,
+  stump: 10,
+  mushrooms: 11,
+  sign: 12,
+  tallGrass: 13,
 } as const;
 
 /** Props that look better with a soft ground shadow. */
@@ -53,6 +59,20 @@ const TALL_PROPS = new Set<number>([
   PROP_FRAMES.lamp,
   PROP_FRAMES.well,
   PROP_FRAMES.bench,
+  PROP_FRAMES.stump,
+  PROP_FRAMES.sign,
+]);
+
+/** Organic props that sway gently in the wind (rotation around the base). */
+const SWAY_PROPS = new Map<number, { amp: number; speed: number }>([
+  [PROP_FRAMES.oak, { amp: 2.4, speed: 0.9 }],
+  [PROP_FRAMES.pine, { amp: 2.8, speed: 0.75 }],
+  [PROP_FRAMES.bush, { amp: 3.6, speed: 1.2 }],
+  [PROP_FRAMES.dryBush, { amp: 4.2, speed: 1.4 }],
+  [PROP_FRAMES.flowers, { amp: 5.0, speed: 1.5 }],
+  [PROP_FRAMES.tallGrass, { amp: 6.5, speed: 1.6 }],
+  [PROP_FRAMES.mushrooms, { amp: 2.5, speed: 1.1 }],
+  [PROP_FRAMES.cactus, { amp: 1.0, speed: 0.8 }],
 ]);
 
 type GroundKind =
@@ -84,9 +104,17 @@ export class WorldScene extends Phaser.Scene {
   private groundLayer: Phaser.Tilemaps.TilemapLayer | null = null;
   private waterTimer: Phaser.Time.TimerEvent | null = null;
   private waterCells: Array<{ x: number; y: number }> = [];
-  private waterBaseIndex = 8;
-  private waterAltIndex = 9;
-  private waterFlip = false;
+  private shallowCells: Array<{ x: number; y: number }> = [];
+  private waterFrames: number[] = [8, 9, 19, 20];
+  private shallowFrames: number[] = [16, 23];
+  private waterFrame = 0;
+  private swayItems: Array<{
+    sprite: Phaser.GameObjects.Image;
+    phase: number;
+    amp: number;
+    speed: number;
+  }> = [];
+  private selectionRing: Phaser.GameObjects.Image | null = null;
 
   constructor() {
     super({ key: "WorldScene" });
@@ -200,10 +228,14 @@ export class WorldScene extends Phaser.Scene {
     const a = hash01(x, y, 11);
     const b = hash01(x, y, 29);
     switch (kind) {
-      case "deepWater":
-        return this.tileIndex("water_a", 8) + (a > 0.5 ? 1 : 0);
-      case "shallowWater":
-        return this.tileIndex("water_shallow", 16);
+      case "deepWater": {
+        const frames = this.waterFrames;
+        return frames[Math.floor(a * frames.length) % frames.length] ?? 8;
+      }
+      case "shallowWater": {
+        const frames = this.shallowFrames;
+        return frames[a > 0.5 ? 1 : 0] ?? 16;
+      }
       case "shore":
         return a > 0.6 ? this.tileIndex("sand_ripple", 13) : this.tileIndex("sand", 4);
       case "road":
@@ -218,12 +250,13 @@ export class WorldScene extends Phaser.Scene {
         break;
     }
     switch (code) {
-      case "f":
-        return a > 0.72
-          ? this.tileIndex("forest_floor_alt", 15)
-          : a > 0.5
-            ? this.tileIndex("forest_floor", 3)
-            : this.tileIndex("grass_b", 1);
+      case "f": {
+        // Same tone family, four patterns — variety without bald-spot blotches.
+        if (a > 0.85) return this.tileIndex("forest_mushrooms", 22);
+        if (a > 0.62) return this.tileIndex("forest_needles", 21);
+        if (a > 0.4) return this.tileIndex("forest_floor_alt", 15);
+        return this.tileIndex("forest_floor", 3);
+      }
       case "m":
         return b > 0.84
           ? this.tileIndex("rock_snow", 12)
@@ -246,6 +279,18 @@ export class WorldScene extends Phaser.Scene {
     this.agents.clear();
     this.waterTimer?.remove();
     this.waterTimer = null;
+    this.swayItems = [];
+    this.selectionRing = null;
+    this.waterFrames = [
+      this.tileIndex("water_a", 8),
+      this.tileIndex("water_b", 9),
+      this.tileIndex("water_c", 19),
+      this.tileIndex("water_d", 20),
+    ];
+    this.shallowFrames = [
+      this.tileIndex("water_shallow", 16),
+      this.tileIndex("water_shallow_alt", 23),
+    ];
 
     const { width, height, tiles } = map;
     const occupiedCells = new Set(this.buildings.map((b) => `${b.position.x},${b.position.y}`));
@@ -308,6 +353,7 @@ export class WorldScene extends Phaser.Scene {
 
     const grid: number[][] = [];
     const waterCells: Array<{ x: number; y: number }> = [];
+    const shallowCells: Array<{ x: number; y: number }> = [];
     for (let y = 0; y < height; y++) {
       const kindRow = kinds[y];
       const codeRow = codes[y];
@@ -317,6 +363,7 @@ export class WorldScene extends Phaser.Scene {
         const code = codeRow?.[x] ?? "p";
         row.push(this.tileIndexFor(kind, code, x, y));
         if (kind === "deepWater") waterCells.push({ x, y });
+        else if (kind === "shallowWater") shallowCells.push({ x, y });
       }
       grid.push(row);
     }
@@ -335,30 +382,43 @@ export class WorldScene extends Phaser.Scene {
     layer.setDepth(0);
     this.groundLayer = layer;
     this.waterCells = waterCells;
-    this.waterBaseIndex = this.tileIndex("water_a", 8);
-    this.waterAltIndex = this.tileIndex("water_b", 9);
+    this.shallowCells = shallowCells;
     this.startWaterAnimation();
 
     this.addProps(kinds, codes, width, height, occupiedCells);
     this.addBuildings();
     this.addWaterSparkle(codes, width, height);
+    this.addPollen(codes, width, height);
     this.setupCameraBounds(width, height);
     this.applyAgents();
+    if (this.selectedIndex) {
+      const selected = this.agents.get(this.selectedIndex);
+      if (selected) {
+        selected.setTint(0xffffaa);
+        this.addSelectionRing(selected);
+      }
+    }
   }
 
-  /** Slowly alternates the deep-water frames so the sea feels alive. */
+  /** Cycles the water frames (deep + shallow) so the sea keeps drifting. */
   private startWaterAnimation() {
-    if (!this.waterCells.length) return;
+    if (!this.waterCells.length && !this.shallowCells.length) return;
     this.waterTimer = this.time.addEvent({
-      delay: 700,
+      delay: 550,
       loop: true,
       callback: () => {
         const layer = this.groundLayer;
         if (!layer) return;
-        this.waterFlip = !this.waterFlip;
-        const index = this.waterFlip ? this.waterAltIndex : this.waterBaseIndex;
+        this.waterFrame += 1;
+        const deep = this.waterFrames;
+        const shallow = this.shallowFrames;
+        const deepIndex = deep[this.waterFrame % deep.length] ?? 8;
+        const shallowIndex = shallow[this.waterFrame % shallow.length] ?? 16;
         for (const cell of this.waterCells) {
-          layer.putTileAt(index, cell.x, cell.y, false);
+          layer.putTileAt(deepIndex, cell.x, cell.y, false);
+        }
+        for (const cell of this.shallowCells) {
+          layer.putTileAt(shallowIndex, cell.x, cell.y, false);
         }
       },
     });
@@ -397,18 +457,25 @@ export class WorldScene extends Phaser.Scene {
           else if (roll < 0.21) frame = PROP_FRAMES.bench;
         } else if (kind === "sidewalk") {
           if ((x + y) % 4 === 0 && roll < 0.55) frame = PROP_FRAMES.lamp;
+          else if ((x + y) % 7 === 0 && roll > 0.9) frame = PROP_FRAMES.sign;
           else if (roll > 0.95) frame = PROP_FRAMES.bench;
         } else if (kind === "shore") {
           if (roll < 0.03) frame = PROP_FRAMES.rock;
+          else if (roll < 0.09) frame = PROP_FRAMES.tallGrass;
         } else if (code === "f") {
-          if (roll < 0.16) frame = PROP_FRAMES.oak;
-          else if (roll < 0.24) frame = PROP_FRAMES.pine;
-          else if (roll < 0.28) frame = PROP_FRAMES.bush;
+          if (roll < 0.14) frame = PROP_FRAMES.oak;
+          else if (roll < 0.22) frame = PROP_FRAMES.pine;
+          else if (roll < 0.26) frame = PROP_FRAMES.bush;
+          else if (roll < 0.3) frame = PROP_FRAMES.mushrooms;
+          else if (roll < 0.325) frame = PROP_FRAMES.stump;
+          else if (roll < 0.36) frame = PROP_FRAMES.tallGrass;
         } else if (code === "p") {
           if (roll < 0.024) frame = PROP_FRAMES.oak;
           else if (roll < 0.04) frame = PROP_FRAMES.bush;
           else if (roll < 0.08) frame = PROP_FRAMES.flowers;
           else if (roll < 0.09) frame = PROP_FRAMES.rock;
+          else if (roll < 0.13) frame = PROP_FRAMES.tallGrass;
+          else if (roll < 0.14) frame = PROP_FRAMES.mushrooms;
         } else if (code === "m") {
           if (roll < 0.05) frame = PROP_FRAMES.rock;
         } else if (code === "d") {
@@ -424,6 +491,28 @@ export class WorldScene extends Phaser.Scene {
           const w = Math.min(sprite.width * 0.6, 26);
           const shadow = this.add.ellipse(px, py - 1, w, 7, 0x000000, 0.25);
           shadow.setDepth(py - 0.1);
+        }
+        const sway = SWAY_PROPS.get(frame);
+        if (sway) {
+          this.swayItems.push({
+            sprite,
+            phase: hash01(x, y, 3) * Math.PI * 2,
+            amp: sway.amp,
+            speed: sway.speed,
+          });
+        }
+        if (frame === PROP_FRAMES.lamp) {
+          const glow = this.add.circle(px, py - 24, 7, 0xffd27a, 0);
+          glow.setDepth(py + 0.3);
+          glow.setBlendMode(Phaser.BlendModes.ADD);
+          this.tweens.add({
+            targets: glow,
+            alpha: { from: 0.18, to: 0.45 },
+            duration: 700 + hash01(x, y, 13) * 900,
+            yoyo: true,
+            repeat: -1,
+            delay: hash01(x, y, 17) * 1200,
+          });
         }
         this.propCount += 1;
       }
@@ -464,6 +553,38 @@ export class WorldScene extends Phaser.Scene {
           delay: hash01(x, y, 9) * 2000,
         });
       }
+    }
+  }
+
+  /** Drifting pollen specks over land — cheap ambient motion. */
+  private addPollen(codes: BiomeCode[][], width: number, height: number) {
+    for (let i = 0; i < 40; i++) {
+      const tx = Math.floor(hash01(i, 7, 31) * width);
+      const ty = Math.floor(hash01(i, 11, 37) * height);
+      if (codes[ty]?.[tx] === "w") continue;
+      const cx = tx * TILE + TILE / 2;
+      const cy = ty * TILE + TILE / 2;
+      const dot = this.add.circle(cx, cy, 1.5, 0xfff3c0, 0);
+      dot.setDepth(9e4);
+      const duration = 5000 + hash01(i, 3, 41) * 5000;
+      this.tweens.add({
+        targets: dot,
+        alpha: { from: 0, to: 0.4 },
+        duration,
+        yoyo: true,
+        repeat: -1,
+        delay: hash01(i, 5, 43) * duration,
+        ease: "Sine.easeInOut",
+      });
+      this.tweens.add({
+        targets: dot,
+        x: cx + (hash01(i, 9, 47) - 0.5) * 70,
+        y: cy - 24 - hash01(i, 13, 53) * 32,
+        duration: duration * 2,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.easeInOut",
+      });
     }
   }
 
@@ -546,14 +667,28 @@ export class WorldScene extends Phaser.Scene {
     this.tweens.add({
       targets: sprite,
       x: target.x,
+      y: target.y,
       baseY: target.y,
       duration,
       ease: "Linear",
       onComplete: () => {
         sprite.moving = false;
         sprite.setFrame(this.agentFrameIndex(agent) * 2);
+        this.startBob(sprite);
         this.refreshBubble(sprite);
       },
+    });
+  }
+
+  /** Idle float between baseY and baseY-2. */
+  private startBob(sprite: AgentSprite) {
+    this.tweens.add({
+      targets: sprite,
+      y: sprite.baseY - 2,
+      duration: 900 + Math.random() * 600,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.easeInOut",
     });
   }
 
@@ -585,6 +720,7 @@ export class WorldScene extends Phaser.Scene {
     sprite.nameText = nameText;
 
     sprite.setInteractive({ useHandCursor: true });
+    this.startBob(sprite);
     sprite.on(
       "pointerdown",
       (
@@ -599,27 +735,41 @@ export class WorldScene extends Phaser.Scene {
       }
     );
 
-    this.tweens.add({
-      targets: sprite,
-      y: target.y - 2,
-      duration: 900 + Math.random() * 600,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-    });
-
     this.agents.set(agent.id, sprite);
     return sprite;
   }
 
   update(_time: number, delta: number) {
+    this.updateSway();
     if (!this.agents.size) return;
+    const inv = 1 / this.cameras.main.zoom;
     for (const sprite of this.agents.values()) {
       if (!sprite.scene) continue;
       sprite.shadow.setPosition(sprite.x, sprite.baseY - 2);
-      sprite.nameText.setPosition(sprite.x, sprite.baseY - 30);
-      if (sprite.bubble) sprite.bubble.setPosition(sprite.x, sprite.baseY - 46);
-      if (sprite.speakBubble) sprite.speakBubble.setPosition(sprite.x, sprite.baseY - 68);
+      if (this.selectionRing && sprite.agentData.id === this.selectedIndex) {
+        this.selectionRing.setPosition(sprite.x, sprite.baseY - 4);
+      }
+
+      // Names and bubbles stay readable at any zoom: constant screen size,
+      // stacked right above the character's head.
+      const nameBottom = sprite.baseY - 27;
+      sprite.nameText.setScale(inv);
+      sprite.nameText.setPosition(sprite.x, nameBottom);
+      const stackTop = nameBottom - 17 * inv;
+      if (sprite.bubble) {
+        sprite.bubble.setScale(inv);
+        sprite.bubble.setPosition(sprite.x, stackTop - 5 * inv - (sprite.bubbleHalf ?? 14) * inv);
+      }
+      if (sprite.speakBubble) {
+        const goalTop = sprite.bubble
+          ? stackTop - 10 * inv - 2 * (sprite.bubbleHalf ?? 14) * inv
+          : stackTop;
+        sprite.speakBubble.setScale(inv);
+        sprite.speakBubble.setPosition(
+          sprite.x,
+          goalTop - 5 * inv - (sprite.speakHalf ?? 14) * inv
+        );
+      }
       if (sprite.moving) {
         const frame = Math.floor(this.time.now / 150) % 2;
         sprite.setFrame(this.agentFrameIndex(sprite.agentData) * 2 + frame);
@@ -628,6 +778,16 @@ export class WorldScene extends Phaser.Scene {
       }
     }
     void delta;
+  }
+
+  /** Gentle wind sway for organic props — rotates around the base. */
+  private updateSway() {
+    if (!this.swayItems.length) return;
+    const t = this.time.now * 0.001;
+    for (const item of this.swayItems) {
+      if (!item.sprite.scene) continue;
+      item.sprite.setAngle(Math.sin(t * item.speed + item.phase) * item.amp);
+    }
   }
 
   private refreshBubble(sprite: AgentSprite) {
@@ -661,6 +821,7 @@ export class WorldScene extends Phaser.Scene {
 
     sprite.bubble = container;
     sprite.bubbleText = text;
+    sprite.bubbleHalf = bg.height / 2;
 
     this.tweens.add({
       targets: container,
@@ -690,17 +851,42 @@ export class WorldScene extends Phaser.Scene {
       prev?.setScale(1);
       if (prev) this.hideThoughtBubble(prev);
     }
+    this.selectionRing?.destroy();
+    this.selectionRing = null;
 
     this.selectedIndex = sprite?.agentData.id ?? null;
 
     if (sprite) {
       sprite.setTint(0xffffaa);
+      this.addSelectionRing(sprite);
       this.showThoughtBubble(sprite);
       this.onAgentSelect?.(sprite.agentData);
     } else {
       this.cameras.main.stopFollow();
       this.onAgentSelect?.(null);
     }
+  }
+
+  /** Dashed ground ring under the selected agent: slow spin + soft pulse. */
+  private addSelectionRing(sprite: AgentSprite) {
+    if (!this.textures.exists("selection")) return;
+    const ring = this.add.image(sprite.x, sprite.baseY - 4, "selection");
+    ring.setDepth(sprite.baseY - 0.5);
+    this.tweens.add({
+      targets: ring,
+      scale: { from: 0.92, to: 1.1 },
+      duration: 750,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.easeInOut",
+    });
+    this.tweens.add({
+      targets: ring,
+      angle: 360,
+      duration: 14000,
+      repeat: -1,
+    });
+    this.selectionRing = ring;
   }
 
   // --------------------------------------------------------------------- #
@@ -867,6 +1053,7 @@ export class WorldScene extends Phaser.Scene {
     container.setAlpha(0);
 
     sprite.speakBubble = container;
+    sprite.speakHalf = bg.height / 2;
 
     this.tweens.add({
       targets: container,
