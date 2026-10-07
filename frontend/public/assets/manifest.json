@@ -20,7 +20,12 @@
     "forest_floor_alt": 15,
     "water_shallow": 16,
     "rock_alt": 17,
-    "cobble_plaza": 18
+    "cobble_plaza": 18,
+    "water_c": 19,
+    "water_d": 20,
+    "forest_needles": 21,
+    "forest_mushrooms": 22,
+    "water_shallow_alt": 23
   },
   "buildings": {
     "house": {

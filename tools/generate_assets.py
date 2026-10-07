@@ -220,6 +220,8 @@ def texture_pass(
     dark: str,
     seed: int,
     cell: float = 4.0,
+    hi: float = 0.64,
+    lo: float = 0.36,
 ) -> None:
     """Dither light/dark patches over every pixel of the given color."""
     px = img.load()
@@ -231,9 +233,9 @@ def texture_pass(
             if p[3] == 0 or p[:3] != want:
                 continue
             n = fbm(x + seed, y + seed * 3, cell, seed)
-            if n > 0.64:
+            if n > hi:
                 px[x, y] = color(light)
-            elif n < 0.36:
+            elif n < lo:
                 px[x, y] = color(dark)
 
 
@@ -259,31 +261,67 @@ def outline_image(img: Image.Image, col: str = "outline") -> None:
 # --------------------------------------------------------------------------- #
 # Terrain tiles                                                                #
 # --------------------------------------------------------------------------- #
-def tile_grass(seed: int) -> Image.Image:
+def tile_grass(seed: int, style: str = "blades") -> Image.Image:
+    """One shared tone, four decoration patterns — variety without blotching."""
+    # warp compresses the ramp so every seed stays in the same tone family —
+    # otherwise variants read as different biomes and the map gets blotchy.
     img = new_canvas(TILE, TILE)
     shade_field(
         img,
-        ["grass_deep", "grass_dark", "grass", "grass", "grass_light"],
+        ["grass_dark", "grass", "grass", "grass", "grass_light"],
         seed,
-        cell=6.0,
+        cell=7.0,
+        warp=0.5,
     )
     draw = SafeDraw(img)
     rnd = random.Random(seed * 31 + 5)
-    for _ in range(9):  # blades of grass
-        x = rnd.randint(2, TILE - 3)
-        y = rnd.randint(4, TILE - 2)
-        draw.point((x, y), fill=color("grass_light"))
-        draw.point((x, y - 1), fill=color("grass_light"))
-        if rnd.random() < 0.5:
-            draw.point((x + 1, y - 2), fill=color("grass_deep"))
-        else:
-            draw.point((x - 1, y - 2), fill=color("grass_deep"))
-    for _ in range(3):  # damp dark patch
-        x, y = rnd.randint(1, TILE - 4), rnd.randint(1, TILE - 4)
-        for dx in range(3):
-            for dy in range(2):
-                if rnd.random() < 0.7:
-                    draw.point((x + dx, y + dy), fill=color("grass_dark"))
+
+    if style == "blades":
+        for _ in range(8):  # upright blade pairs
+            x = rnd.randint(2, TILE - 3)
+            y = rnd.randint(4, TILE - 2)
+            draw.point((x, y), fill=color("grass_light"))
+            draw.point((x, y - 1), fill=color("grass_light" if rnd.random() < 0.6 else "grass"))
+        for _ in range(2):  # damp patch (subtle, single tone)
+            x, y = rnd.randint(1, TILE - 4), rnd.randint(1, TILE - 4)
+            for dx in range(2):
+                for dy in range(2):
+                    if rnd.random() < 0.75:
+                        draw.point((x + dx, y + dy), fill=color("grass_dark"))
+    elif style == "clover":
+        for _ in range(7):  # clover-ish leaf pairs (2x2 soft dots)
+            x = rnd.randint(2, TILE - 4)
+            y = rnd.randint(3, TILE - 4)
+            draw.point((x, y), fill=color("grass_light"))
+            draw.point((x + 1, y), fill=color("grass"))
+            draw.point((x, y + 1), fill=color("grass"))
+            draw.point((x + 1, y + 1), fill=color("grass_dark"))
+        for _ in range(3):  # tiny white/yellow bloom
+            x, y = rnd.randint(2, TILE - 3), rnd.randint(3, TILE - 3)
+            draw.point((x, y), fill=color("white" if rnd.random() < 0.6 else "amber"))
+            draw.point((x, y + 1), fill=color("grass_deep"))
+    elif style == "soil":
+        for _ in range(3):  # soil peeking through the sward
+            x, y = rnd.randint(1, TILE - 5), rnd.randint(1, TILE - 5)
+            w, h = rnd.randint(2, 4), rnd.randint(2, 3)
+            for dy in range(h):
+                for dx in range(w):
+                    if rnd.random() < 0.7:
+                        draw.point((x + dx, y + dy), fill=color("dirt"))
+        for _ in range(6):  # blades around the patches
+            x = rnd.randint(2, TILE - 3)
+            y = rnd.randint(4, TILE - 2)
+            draw.point((x, y), fill=color("grass_light"))
+            draw.point((x, y - 1), fill=color("grass_light"))
+    else:  # "tufts"
+        for _ in range(4):  # taller tufts (3px high)
+            x = rnd.randint(2, TILE - 3)
+            y = rnd.randint(6, TILE - 2)
+            for i in range(3):
+                draw.point((x + (i % 2), y - i), fill=color("grass_light" if i else "grass"))
+        for _ in range(4):
+            x, y = rnd.randint(2, TILE - 3), rnd.randint(3, TILE - 3)
+            draw.point((x, y), fill=color("grass_dark"))
     return img
 
 
@@ -307,51 +345,127 @@ def tile_grass_flowers(seed: int) -> Image.Image:
     return img
 
 
-def tile_forest_floor(seed: int) -> Image.Image:
+def _forest_base(seed: int) -> Image.Image:
+    """Shared forest-floor tone so all variants sit in one color family."""
     img = new_canvas(TILE, TILE)
     shade_field(
         img,
-        ["forest_dark", "forest_dark", "forest", "forest", "forest_light"],
+        ["forest_dark", "forest", "forest", "forest", "forest_light"],
         seed,
-        cell=5.0,
+        cell=7.0,
+        warp=0.5,
     )
+    return img
+
+
+def tile_forest_floor(seed: int) -> Image.Image:
+    """Autumn variant: scattered fallen-leaf clusters + a twig."""
+    img = _forest_base(seed)
     draw = SafeDraw(img)
     rnd = random.Random(seed * 13 + 3)
-    for _ in range(6):  # fallen leaves
+    for _ in range(5):  # leaf clusters (2-3 px, warm tones)
         x, y = rnd.randint(1, TILE - 3), rnd.randint(1, TILE - 3)
-        draw.point((x, y), fill=color("dirt_light"))
-        draw.point((x + 1, y), fill=color("dirt"))
+        tone = rnd.choice(["dirt", "dirt_light", "wheat_dark"])
+        draw.point((x, y), fill=color(tone))
+        draw.point((x + 1, y), fill=color(tone))
+        draw.point((x + 1, y + 1), fill=color("dirt_dark"))
         if rnd.random() < 0.5:
-            draw.point((x + 1, y + 1), fill=color("dirt_dark"))
+            draw.point((x - 1, y), fill=color("forest_light"))
     for _ in range(2):  # twigs
         x, y = rnd.randint(2, TILE - 8), rnd.randint(2, TILE - 3)
         length = rnd.randint(4, 7)
         for i in range(length):
             draw.point((x + i, y + (i // 3) % 2), fill=color("wood_dark"))
-    if rnd.random() < 0.6:  # tiny mushroom
+    if rnd.random() < 0.35:  # tiny mushroom (rare)
         x, y = rnd.randint(4, TILE - 5), rnd.randint(6, TILE - 4)
         draw.point((x, y), fill=color("red"))
         draw.point((x - 1, y), fill=color("red"))
-        draw.point((x + 1, y), fill=color("red"))
         draw.point((x, y + 1), fill=color("white"))
     return img
 
 
+def tile_forest_floor_alt(seed: int) -> Image.Image:
+    """Mossy variant: soft light-green moss patches + pebbles."""
+    img = _forest_base(seed)
+    draw = SafeDraw(img)
+    rnd = random.Random(seed * 7 + 11)
+    for _ in range(4):  # moss patches
+        x, y = rnd.randint(1, TILE - 5), rnd.randint(1, TILE - 5)
+        w, h = rnd.randint(3, 5), rnd.randint(2, 3)
+        for dy in range(h):
+            for dx in range(w):
+                if rnd.random() < 0.7:
+                    draw.point((x + dx, y + dy), fill=color("grass"))
+        draw.point((x + 1, y), fill=color("grass_light"))
+    for _ in range(3):  # pebbles tucked in moss
+        x, y = rnd.randint(2, TILE - 3), rnd.randint(2, TILE - 3)
+        draw.point((x, y), fill=color("rock"))
+        draw.point((x, y + 1), fill=color("rock_dark"))
+    return img
+
+
+def tile_forest_needles(seed: int) -> Image.Image:
+    """Pine-litter variant: short brown needle streaks combed across the floor."""
+    img = _forest_base(seed)
+    draw = SafeDraw(img)
+    rnd = random.Random(seed * 17 + 5)
+    for _ in range(9):  # needle streaks (mostly horizontal, slightly ragged)
+        x, y = rnd.randint(1, TILE - 7), rnd.randint(1, TILE - 3)
+        length = rnd.randint(3, 6)
+        tone = rnd.choice(["dirt", "wheat_dark", "dirt_dark"])
+        for i in range(length):
+            draw.point((x + i, y + (i % 3 == 2)), fill=color(tone))
+    for _ in range(2):  # small cone
+        x, y = rnd.randint(3, TILE - 4), rnd.randint(3, TILE - 4)
+        draw.point((x, y), fill=color("wood_dark"))
+        draw.point((x + 1, y), fill=color("wood"))
+        draw.point((x, y + 1), fill=color("wood_dark"))
+    return img
+
+
+def tile_forest_mushrooms(seed: int) -> Image.Image:
+    """Toadstool variant: a couple of red mushrooms + leaf litter."""
+    img = _forest_base(seed)
+    draw = SafeDraw(img)
+    rnd = random.Random(seed * 19 + 9)
+    for _ in range(3):  # leaf litter
+        x, y = rnd.randint(1, TILE - 3), rnd.randint(1, TILE - 3)
+        draw.point((x, y), fill=color("dirt"))
+        draw.point((x + 1, y), fill=color("dirt_dark"))
+    for _ in range(2):  # mushrooms
+        x, y = rnd.randint(3, TILE - 4), rnd.randint(4, TILE - 5)
+        draw.point((x, y), fill=color("red"))
+        draw.point((x - 1, y), fill=color("red"))
+        draw.point((x + 1, y), fill=color("red"))
+        draw.point((x, y - 1), fill=color("white"))
+        draw.point((x, y + 1), fill=color("sand_light"))
+    return img
+
+
 def tile_sand(seed: int) -> Image.Image:
+    """Dune sand: calm base with thin combed ripple lines."""
     img = new_canvas(TILE, TILE)
     draw = SafeDraw(img)
     for y in range(TILE):
         for x in range(TILE):
-            base = fbm(x + seed * 7, y + seed * 3, 7.0, seed)
-            ripple = 0.5 + 0.5 * math.sin((x * 0.55 + y * 0.24 + fbm(x, y, 9.0, seed) * 5.0) * 1.1)
-            n = base * 0.55 + ripple * 0.45
-            draw.point((x, y), fill=color(ramp_pick(n, ["sand_dark", "sand", "sand", "sand_light"])))
+            base = fbm(x + seed * 7, y + seed * 3, 9.0, seed)
+            draw.point((x, y), fill=color(ramp_pick(base, ["sand", "sand", "sand", "sand_light"])))
+    # thin wavy ripple lines with a light lip underneath
     rnd = random.Random(seed * 7 + 11)
-    for _ in range(4):  # pebbles
+    for row in range(3):
+        y0 = 5 + row * 9 + rnd.randint(0, 2)
+        phase = rnd.random() * math.tau
+        for x in range(TILE):
+            y = y0 + int(math.sin(x * 0.45 + phase) * 1.6)
+            if (x + seed) % 7 == 0:
+                continue  # broken line, not a wire
+            draw.point((x, y), fill=color("sand_dark"))
+            draw.point((x, y + 1), fill=color("sand_light"))
+    for _ in range(3):  # pebbles
         x, y = rnd.randint(2, TILE - 3), rnd.randint(2, TILE - 3)
         draw.point((x, y), fill=color("sand_dark"))
         draw.point((x, y - 1), fill=color("sand_light"))
-    if rnd.random() < 0.5:  # shell
+    if rnd.random() < 0.4:  # shell
         x, y = rnd.randint(4, TILE - 5), rnd.randint(4, TILE - 5)
         draw.point((x, y), fill=color("white"))
         draw.point((x + 1, y), fill=color("pink"))
@@ -474,66 +588,94 @@ def tile_cobble_plaza(seed: int) -> Image.Image:
 
 def tile_dirt(seed: int) -> Image.Image:
     img = new_canvas(TILE, TILE)
-    shade_field(img, ["dirt_dark", "dirt", "dirt", "dirt_light"], seed, cell=5.0)
+    shade_field(img, ["dirt_dark", "dirt", "dirt", "dirt_light"], seed, cell=6.0, warp=0.55)
     draw = SafeDraw(img)
     rnd = random.Random(seed * 3 + 23)
-    for _ in range(8):  # pebbles
+    for _ in range(5):  # pebbles (stay in the dirt family — gray reads as confetti)
         x, y = rnd.randint(1, TILE - 2), rnd.randint(1, TILE - 2)
-        draw.point((x, y), fill=color("rock_light"))
+        draw.point((x, y), fill=color("dirt_light"))
         draw.point((x, y + 1), fill=color("dirt_dark"))
-    for _ in range(4):  # dry grass tufts
+    for _ in range(3):  # dry grass tufts
         x, y = rnd.randint(1, TILE - 2), rnd.randint(2, TILE - 2)
         draw.point((x, y), fill=color("wheat_dark"))
-        draw.point((x, y - 1), fill=color("wheat"))
+        draw.point((x, y - 1), fill=color("wheat_dark"))
     return img
 
 
 def tile_water(frame: int) -> Image.Image:
+    """Deep water: soft vertical gradient + clean moving wave crests.
+
+    Four frames cycle the crest phase so the sea drifts instead of blinking.
+    """
     img = new_canvas(TILE, TILE)
     draw = SafeDraw(img)
-    ox = frame * 6
+    tones = ["water_deep", "water_deep", "water", "water", "water_light"]
     for y in range(TILE):
+        # gentle depth gradient: darker at the top of each tile band
+        band = 0.06 * math.sin(y / TILE * math.pi * 2)
         for x in range(TILE):
-            n = vnoise((x + ox) * 0.5, y * 1.7, 6.0, 42)
-            n += 0.35 * vnoise((x + ox) * 0.9, y * 2.2, 3.0, 43)
-            n /= 1.35
-            draw.point(
-                (x, y),
-                fill=color(ramp_pick(n, ["water_deep", "water_deep", "water", "water", "water_light"])),
-            )
-    # wave crests (shifted per frame)
+            n = fbm(x + frame * 3, y * 1.4, 9.0, 42)
+            draw.point((x, y), fill=color(ramp_pick(n * 0.72 + 0.14 + band, tones)))
+
+    # wave crests: two horizontal bands of dashes that drift with the frame
     rnd = random.Random(42 + frame)
-    for row in range(4):
-        y0 = row * 8 + (frame * 3)
-        offset = (row * 9 + frame * 7) % TILE
-        for seg in range(2):
-            sx = (offset + seg * 16) % TILE
-            length = rnd.randint(4, 7)
+    for row, y0 in enumerate((7, 21)):
+        shift = (frame * 6 + row * 11) % TILE
+        for seg in range(3):
+            sx = (shift + seg * 11 + row * 5) % TILE
+            length = rnd.randint(5, 8)
             for k in range(length):
                 xx = (sx + k) % TILE
-                yy = (y0 + int(math.sin(k * 1.1) * 1.4)) % TILE
-                draw.point((xx, yy), fill=color("water_foam"))
-                if k in (0, length - 1):
-                    draw.point((xx, (yy + 1) % TILE), fill=color("water_glint"))
-    # sparse glints
-    for _ in range(6):
-        x, y = rnd.randint(0, TILE - 1), rnd.randint(0, TILE - 1)
+                yy = y0 + (1 if k in (1, length - 2) and k % 2 else 0)
+                draw.point((xx, yy), fill=color("water_light"))
+                if k in (1, length - 2):
+                    draw.point((xx, yy + 1), fill=color("water_foam"))
+            # glint under the crest
+            gx = (sx + length + 3) % TILE
+            draw.point((gx, y0 + 2), fill=color("water_glint"))
+
+    # sparse pin-prick glints
+    for _ in range(5):
+        x = (rnd.randint(0, TILE - 1) + frame * 7) % TILE
+        y = rnd.randint(2, TILE - 3)
         draw.point((x, y), fill=color("water_glint"))
     return img
 
 
-def tile_water_shallow(seed: int) -> Image.Image:
+def _shallow_body(frame: int, seed: int) -> Image.Image:
+    """Shallow water: sandy bottom under soft horizontal ripples (water-dominant)."""
     img = new_canvas(TILE, TILE)
     draw = SafeDraw(img)
+    rnd = random.Random(seed * 31 + frame)
     for y in range(TILE):
         for x in range(TILE):
-            n = fbm(x + seed, y * 1.6, 5.0, 77)
-            draw.point((x, y), fill=color(ramp_pick(n, ["water", "water", "water_light", "water_shallow"])))
-    rnd = random.Random(seed + 5)
-    for _ in range(18):  # sandy bottom showing through / foam speckle
-        x, y = rnd.randint(0, TILE - 1), rnd.randint(0, TILE - 1)
-        draw.point((x, y), fill=color("water_foam" if rnd.random() < 0.5 else "sand_light"))
+            bottom = fbm(x + seed, y + seed, 7.0, 77)
+            # horizontal ripple bands (y-driven with a slight x wobble)
+            ripple = math.sin(y * 1.15 + math.sin(x * 0.35 + frame * 0.9) * 1.1 + frame * 1.3)
+            tone = "water_shallow"
+            if ripple > 0.55:
+                tone = "water_light"
+            elif ripple < -0.6:
+                tone = "water"
+            if bottom > 0.74:  # sandy patches breathe through, but stay sparse
+                tone = "sand_light" if ripple > 0 else "sand"
+            draw.point((x, y), fill=color(tone))
+    for _ in range(5):  # foam flecks riding the crests
+        x = (rnd.randint(0, TILE - 1) + frame * 5) % TILE
+        y = rnd.randint(2, TILE - 3)
+        if rnd.random() < 0.6:
+            draw.point((x, y), fill=color("water_foam"))
+        else:
+            draw.point((x, y), fill=color("water_glint"))
     return img
+
+
+def tile_water_shallow(frame: int = 0) -> Image.Image:
+    return _shallow_body(frame, 17)
+
+
+def tile_water_shallow_alt() -> Image.Image:
+    return _shallow_body(1, 23)
 
 
 # --------------------------------------------------------------------------- #
@@ -555,11 +697,8 @@ def prop_oak() -> Image.Image:
     draw.ellipse([8, 3, 24, 15], fill=color("leaf_light"))
     draw.ellipse([4, 10, 15, 21], fill=color("leaf"))
     draw.ellipse([17, 11, 28, 21], fill=color("leaf"))
-    texture_pass(img, "leaf", "leaf_light", "leaf_dark", seed=2, cell=4.0)
-    draw = SafeDraw(img)
-    # a couple of acorns
-    draw.point((10, 20), fill=color("wood_light"))
-    draw.point((21, 17), fill=color("wood_light"))
+    # gentle patch shading only — aggressive dithering reads as noise
+    texture_pass(img, "leaf", "leaf_light", "leaf_dark", seed=2, cell=6.0, hi=0.72, lo=0.28)
     outline_image(img)
     return img
 
@@ -567,30 +706,35 @@ def prop_oak() -> Image.Image:
 def prop_pine() -> Image.Image:
     img = new_canvas(TILE, TILE)
     draw = SafeDraw(img)
-    rect(draw, 14, 24, 5, 7, "wood")
-    rect(draw, 14, 24, 2, 7, "wood_light")
-    rect(draw, 18, 24, 1, 7, "wood_dark")
-    tiers = [(14, 28, 13), (11, 23, 10), (8, 18, 7), (5, 13, 3)]
+    # trunk + root flare (kept visible below the lowest bough)
+    rect(draw, 14, 22, 5, 9, "wood")
+    rect(draw, 14, 22, 2, 9, "wood_light")
+    rect(draw, 18, 22, 1, 9, "wood_dark")
+    rect(draw, 12, 29, 3, 2, "wood_dark")
+    rect(draw, 19, 29, 3, 2, "wood_dark")
+    # bough tiers bottom -> top so upper layers overlap the lower ones
+    tiers = [(13, 26, 15), (11, 21, 11), (8, 16, 7), (5, 11, 3)]
     for half, y_base, y_tip in tiers:
+        draw.polygon([(16, y_tip), (16 + half, y_base), (16 - half, y_base)], fill=color("leaf_pine"))
         draw.polygon(
-            [(16, y_tip), (16 + half, y_base), (16 - half, y_base)],
-            fill=color("leaf_pine"),
-        )
-        draw.polygon(
-            [(16, y_tip), (16, y_base), (16 - half + 2, y_base)],
+            [(16, y_tip), (16, y_base), (16 - half + 3, y_base)],
             fill=color("leaf_pine_light"),
         )
         draw.polygon(
-            [(16, y_tip), (16 + half - 2, y_base), (16, y_base)],
+            [(16, y_tip), (16 + half - 3, y_base), (16, y_base)],
             fill=color("leaf_pine_dark"),
         )
-    # needle texture
+        # scalloped bottom edge: separates tiers so it doesn't read as one flat cone
+        for x in range(16 - half, 16 + half + 1):
+            dip = 1 if (x - (16 - half)) % 4 < 2 and abs(x - 16) > 2 else 0
+            draw.point((x, min(y_base + dip, TILE - 1)), fill=color("leaf_pine_dark"))
+    # needle highlights along lit slopes
     rnd = random.Random(5)
-    for _ in range(26):
-        x, y = rnd.randint(6, 26), rnd.randint(4, 27)
+    for _ in range(14):
+        x, y = rnd.randint(7, 24), rnd.randint(5, 24)
         p = img.getpixel((x, y))
-        if p[3] and p[:3] == hex_rgb(PAL["leaf_pine"]):
-            img.putpixel((x, y), color(rnd.choice(["leaf_pine_light", "leaf_pine_dark"])))
+        if p[3] and p[:3] == hex_rgb(PAL["leaf_pine_light"]):
+            img.putpixel((x, y), color("leaf_pine"))
     outline_image(img)
     return img
 
@@ -639,11 +783,12 @@ def prop_cactus() -> Image.Image:
     rect(draw, 20, 17, 6, 4, "leaf_pine")
     rect(draw, 23, 12, 3, 7, "leaf_pine")
     rect(draw, 23, 12, 1, 7, "leaf_pine_light")
-    # ribs + spines
+    # ribs + sparse spines (no bright white — it reads as garbage at 1x)
     for y in range(9, 27, 3):
         draw.point((17, y), fill=color("leaf_pine_dark"))
-        draw.point((8, y), fill=color("white"))
-        draw.point((24, y), fill=color("white"))
+    for y in (11, 17, 23):
+        draw.point((12, y), fill=color("sand_light"))
+        draw.point((21, y + 2), fill=color("sand_light"))
     # flower
     draw.point((16, 5), fill=color("pink"))
     draw.point((15, 4), fill=color("pink"))
@@ -710,14 +855,14 @@ def prop_flower_patch() -> Image.Image:
     img = new_canvas(TILE, TILE)
     draw = SafeDraw(img)
     rnd = random.Random(9)
-    # grass blades
-    for _ in range(10):
+    # grass blades (dense base so it reads as ground cover)
+    for _ in range(18):
         x, y = rnd.randint(2, TILE - 3), rnd.randint(8, TILE - 2)
         draw.point((x, y), fill=color("grass_light"))
         draw.point((x, y - 1), fill=color("grass"))
-    for _ in range(8):
-        x, y = rnd.randint(3, TILE - 4), rnd.randint(5, TILE - 4)
-        rect(draw, x, y + 1, 1, 3, "grass_deep")
+    for _ in range(12):
+        x, y = rnd.randint(3, TILE - 4), rnd.randint(4, TILE - 6)
+        rect(draw, x, y + 1, 1, 4, "grass_deep")
         c = rnd.choice(["red", "amber", "pink", "white", "purple"])
         draw.point((x, y), fill=color(c))
         draw.point((x - 1, y), fill=color(c))
@@ -725,6 +870,11 @@ def prop_flower_patch() -> Image.Image:
         draw.point((x, y - 1), fill=color(c))
         if rnd.random() < 0.6:
             draw.point((x, y), fill=color("window"))
+    # leafy clumps at the base
+    for _ in range(6):
+        x, y = rnd.randint(2, TILE - 3), rnd.randint(24, TILE - 2)
+        draw.point((x, y), fill=color("leaf"))
+        draw.point((x + 1, y), fill=color("leaf_dark"))
     return img
 
 
@@ -754,20 +904,119 @@ def prop_dry_bush() -> Image.Image:
     img = new_canvas(TILE, TILE)
     draw = SafeDraw(img)
     rnd = random.Random(21)
-    cx, cy = 16, 28
-    for _ in range(9):  # twigs
-        ang = -math.pi / 2 + (rnd.random() - 0.5) * 2.4
-        length = rnd.randint(6, 12)
-        x, y = cx, cy
-        for i in range(length):
-            x = int(cx + math.cos(ang) * i)
-            y = int(cy + math.sin(ang) * i)
-            draw.point((x, y), fill=color("wood_dark" if i % 3 else "wood"))
-    for _ in range(5):  # dead leaves
-        x, y = rnd.randint(8, 24), rnd.randint(14, 26)
-        draw.point((x, y), fill=color("sand_dark"))
-    draw.point((16, 15), fill=color("wheat"))
+    cx, cy = 16, 29
+    for i in range(7):  # twigs radiating from one root (compact bundle)
+        ang = -math.pi / 2 + (i - 3) * 0.32 + (rnd.random() - 0.5) * 0.15
+        length = rnd.randint(7, 12)
+        for k in range(length):
+            x = int(cx + math.cos(ang) * k)
+            y = int(cy + math.sin(ang) * k)
+            draw.point((x, y), fill=color("wood_dark" if k % 3 else "wood"))
+            # dead leaves cling to the twig, never float free
+            if k > 2 and rnd.random() < 0.25:
+                draw.point((x + rnd.choice((-1, 1)), y), fill=color("sand_dark"))
+    draw.point((16, 24), fill=color("wheat_dark"))
     outline_image(img)
+    return img
+
+
+def prop_stump() -> Image.Image:
+    img = new_canvas(TILE, TILE)
+    draw = SafeDraw(img)
+    # root flares
+    rect(draw, 9, 26, 5, 4, "wood_dark")
+    rect(draw, 19, 26, 5, 4, "wood_dark")
+    # trunk column
+    rect(draw, 11, 17, 11, 12, "wood")
+    rect(draw, 11, 17, 3, 12, "wood_light")
+    rect(draw, 19, 17, 3, 12, "wood_dark")
+    # top disc (ellipse + rings)
+    draw.ellipse([10, 12, 22, 20], fill=color("wood_light"))
+    draw.ellipse([12, 14, 20, 18], fill=color("wheat"))
+    draw.ellipse([14, 15, 18, 17], fill=color("wood_light"))
+    draw.point((16, 16), fill=color("wood"))
+    # bark grooves
+    for gx in (14, 17):
+        for gy in range(20, 27):
+            draw.point((gx, gy), fill=color("wood_dark"))
+    outline_image(img)
+    return img
+
+
+def prop_mushrooms() -> Image.Image:
+    img = new_canvas(TILE, TILE)
+    draw = SafeDraw(img)
+
+    def toadstool(cx: int, top: int, wide: int) -> None:
+        # dome cap: wider at the middle row, white dots on top
+        rows = [(0, wide // 2), (1, wide), (2, wide), (3, wide - 2)]
+        for dy, w in rows:
+            for dx in range(-(w // 2), w // 2 + 1):
+                tone = "red"
+                if dy == 0 and dx == 0:
+                    tone = "white"
+                draw.point((cx + dx, top + dy), fill=color(tone))
+        draw.point((cx - 1, top + 1), fill=color("white"))
+        if wide >= 5:
+            draw.point((cx + 2, top + 2), fill=color("white"))
+        # stem
+        draw.point((cx, top + 4), fill=color("sand_light"))
+        draw.point((cx, top + 5), fill=color("white"))
+        draw.point((cx + 1, top + 5), fill=color("sand"))
+
+    toadstool(12, 13, 7)
+    toadstool(21, 17, 5)
+    # grass blades at the base
+    rnd = random.Random(33)
+    for _ in range(8):
+        x, y = rnd.randint(5, 27), rnd.randint(24, 29)
+        draw.point((x, y), fill=color("grass_light"))
+        draw.point((x, y - 1), fill=color("grass"))
+    outline_image(img)
+    return img
+
+
+def prop_sign() -> Image.Image:
+    img = new_canvas(TILE, TILE)
+    draw = SafeDraw(img)
+    # post
+    rect(draw, 15, 12, 3, 17, "wood")
+    rect(draw, 15, 12, 1, 17, "wood_light")
+    rect(draw, 17, 12, 1, 17, "wood_dark")
+    rect(draw, 13, 28, 7, 3, "wood_dark")  # base
+    # board
+    rect(draw, 6, 6, 21, 11, "wood")
+    rect(draw, 6, 6, 21, 2, "wood_light")
+    rect(draw, 6, 15, 21, 2, "wood_dark")
+    outline_rect(draw, 6, 6, 21, 11, "wood_dark")
+    # carved marks (pseudo-text)
+    for mx in (9, 13, 17, 21):
+        draw.line([(mx, 10), (mx + 2, 10)], fill=color("wood_dark"))
+        if mx != 21:
+            draw.line([(mx, 12), (mx + 1, 12)], fill=color("wood_dark"))
+    outline_image(img)
+    return img
+
+
+def prop_tall_grass() -> Image.Image:
+    img = new_canvas(TILE, TILE)
+    draw = SafeDraw(img)
+    rnd = random.Random(41)
+    for _ in range(14):  # arching blades
+        x = rnd.randint(3, TILE - 4)
+        y = rnd.randint(22, TILE - 1)
+        h = rnd.randint(6, 12)
+        lean = rnd.choice((-1, 1))
+        for i in range(h):
+            dx = (i * i) // (h * 3) * lean
+            tone = "grass_light" if i > h // 2 else "grass"
+            draw.point((x + dx, y - i), fill=color(tone))
+            if i == h - 1:
+                draw.point((x + dx + lean, y - i), fill=color("grass_dark"))
+    for _ in range(3):  # seed heads
+        x, y = rnd.randint(5, TILE - 6), rnd.randint(8, 16)
+        draw.point((x, y), fill=color("wheat"))
+        draw.point((x, y + 1), fill=color("wheat_dark"))
     return img
 
 
@@ -1178,8 +1427,8 @@ def save(img: Image.Image, relative: str) -> None:
 
 def build_tileset() -> dict:
     tiles: list[tuple[str, Image.Image]] = [
-        ("grass_a", tile_grass(1)),
-        ("grass_b", tile_grass(2)),
+        ("grass_a", tile_grass(1, "blades")),
+        ("grass_b", tile_grass(2, "tufts")),
         ("grass_flowers", tile_grass_flowers(3)),
         ("forest_floor", tile_forest_floor(4)),
         ("sand", tile_sand(5)),
@@ -1188,15 +1437,21 @@ def build_tileset() -> dict:
         ("dirt", tile_dirt(8)),
         ("water_a", tile_water(0)),
         ("water_b", tile_water(1)),
-        ("grass_c", tile_grass(11)),
-        ("grass_d", tile_grass(12)),
+        ("grass_c", tile_grass(11, "clover")),
+        ("grass_d", tile_grass(12, "soil")),
         ("rock_snow", tile_rock_snow(13)),
         ("sand_ripple", tile_sand(14)),
         ("cobble_alt", tile_cobble_alt(15)),
-        ("forest_floor_alt", tile_forest_floor(16)),
-        ("water_shallow", tile_water_shallow(17)),
+        ("forest_floor_alt", tile_forest_floor_alt(16)),
+        ("water_shallow", tile_water_shallow(0)),
         ("rock_alt", tile_rock_alt(18)),
         ("cobble_plaza", tile_cobble_plaza(19)),
+        # appended: animation frames + extra forest variants (indices 19+)
+        ("water_c", tile_water(2)),
+        ("water_d", tile_water(3)),
+        ("forest_needles", tile_forest_needles(21)),
+        ("forest_mushrooms", tile_forest_mushrooms(22)),
+        ("water_shallow_alt", tile_water_shallow_alt()),
     ]
     columns = 8
     rows = (len(tiles) + columns - 1) // columns
@@ -1223,6 +1478,10 @@ def build_props() -> None:
         "flowers": prop_flower_patch(),
         "bench": prop_bench(),
         "dry_bush": prop_dry_bush(),
+        "stump": prop_stump(),
+        "mushrooms": prop_mushrooms(),
+        "sign": prop_sign(),
+        "tall_grass": prop_tall_grass(),
     }
     columns = 5
     keys = list(props)
@@ -1233,6 +1492,7 @@ def build_props() -> None:
         y = (index // columns) * TILE
         sheet.paste(props[name], (x, y))
     save(sheet, "props.png")
+    return None
 
 
 def build_buildings() -> dict:
