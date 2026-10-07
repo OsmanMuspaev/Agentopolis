@@ -34,6 +34,14 @@ GOAL_SYSTEM: Final = (
     'Энергия 9/10, навык кузнец → {"title": "Ковать в мастерской", "kind": "work"}'
 )
 
+DIALOGUE_SYSTEM: Final = (
+    "Ты пишешь короткий диалог двух жителей города Агентополиса.\n"
+    "Пример формата:\nКак дела, сосед?\nСпешу — на севере руду нашли.\n"
+    "Ответь так же: РОВНО ДВЕ СТРОКИ — первая реплика первого собеседника, "
+    "вторая ответ второго. Каждая строка с новой строки, до 10 слов, по-русски, "
+    "без нумерации, имён и кавычек. Ровно две строки."
+)
+
 _BREAKER_FAILURES: Final = 3
 _BREAKER_COOLDOWN: Final = 120.0
 _MAX_THOUGHT_CHARS: Final = 200
@@ -72,6 +80,29 @@ def parse_goal(text: str) -> tuple[str, str] | None:
     return title.strip()[:80], repaired
 
 
+_QUOTE_CHARS = "\"'«»“”„‘’`"
+
+
+def parse_dialogue(raw: str) -> tuple[str, str] | None:
+    """Split a model answer into (first line, second line), tolerating noise."""
+    lines: list[str] = []
+    for line in raw.splitlines():
+        text = line.strip().strip(_QUOTE_CHARS)
+        if not text:
+            continue
+        if ":" in text:
+            prefix, rest = text.split(":", 1)
+            if prefix and " " not in prefix and rest.strip():
+                text = rest.strip().strip(_QUOTE_CHARS)
+        # skip fences and other marker-only lines ("```", "---", ...)
+        if not any(char.isalnum() for char in text):
+            continue
+        lines.append(text[:120])
+    if len(lines) >= 2:
+        return lines[0], lines[1]
+    return None
+
+
 class LLMClient:
     """Chat client with a failure circuit breaker; every answer is optional."""
 
@@ -99,7 +130,31 @@ class LLMClient:
             return None
         return parse_goal(raw)
 
-    async def _chat(self, system: str, user: str, temperature: float | None = None) -> str | None:
+    async def dialogue(self, context: str) -> tuple[str, str] | None:
+        last_raw = ""
+        for attempt in range(2):
+            raw = await self._chat(
+                DIALOGUE_SYSTEM,
+                context,
+                temperature=0.5 if attempt == 0 else 0.2,
+                max_tokens=120,
+            )
+            if raw is None:
+                return None
+            last_raw = raw
+            parsed = parse_dialogue(raw)
+            if parsed is not None:
+                return parsed
+        print(f"[llm] dialogue unparsed after retry: {last_raw!r}")
+        return None
+
+    async def _chat(
+        self,
+        system: str,
+        user: str,
+        temperature: float | None = None,
+        max_tokens: int = 80,
+    ) -> str | None:
         if not self.available:
             return None
         settings = get_settings()
@@ -116,14 +171,15 @@ class LLMClient:
                     "temperature": (
                         settings.llm_temperature if temperature is None else temperature
                     ),
-                    "max_tokens": 80,
+                    "max_tokens": max_tokens,
                     "stream": False,
                 },
             )
             response.raise_for_status()
             payload = response.json()
             content = payload["choices"][0]["message"]["content"]
-        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+            print(f"[llm] chat error: {type(exc).__name__}: {exc}")
             self._register_failure()
             return None
         if not isinstance(content, str) or not content.strip():

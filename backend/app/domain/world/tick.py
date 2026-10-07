@@ -2,6 +2,7 @@
 
 import asyncio
 import random
+import uuid
 from typing import TYPE_CHECKING, Any
 
 from app.core.config import get_settings
@@ -65,6 +66,19 @@ GOAL_HINTS = [
     "Поговорить с соседями",
 ]
 
+DIALOGUE_TEMPLATES = [
+    ("Как дела, сосед?", "Пока живой, не жалуюсь."),
+    ("Куда направился?", "К северу — говорят, руду нашли."),
+    ("Заходил к лавке?", "Как раз пироги привезли, успей."),
+    ("Дождь ещё долго?", "Похоже, до вечера не отстанет."),
+    ("Видел мою новую постройку?", "Видел — стоит крепко, так держать."),
+    ("Не скучно тебе?", "Тут всегда кто-нибудь на пути попадётся."),
+    ("Слышал про праздник?", "Готовятся, говорят, будет весело."),
+    ("Куда бы нам отправиться?", "Давай на север, там ещё никто не был."),
+]
+
+DIALOGUE_COOLDOWN = 45  # ticks before the same pair talks again
+
 THOUGHT_KINDS = ("observation", "plan", "reflection")
 THOUGHT_WEIGHTS = (0.4, 0.3, 0.3)  # observation, plan, reflection
 
@@ -97,6 +111,60 @@ def _llm_context(agent: "Agent", biome: BiomeType) -> str:
     if agent.personality:
         parts.append(f"Характер: {agent.personality}.")
     return " ".join(parts)
+
+
+def _dialogue_context(first: "Agent", second: "Agent", biome: BiomeType) -> str:
+    place = BIOME_LABELS.get(biome, "дикие земли")
+    first_persona = first.personality or "обычный житель"
+    second_persona = second.personality or "обычный житель"
+    return (
+        f"На улице встретились {first.name} ({first_persona}) и {second.name} ({second_persona}). "
+        f"Место: {place}. Энергия: {first.name} {first.energy}/100,"
+        f" {second.name} {second.energy}/100."
+        f" Реплики по порядку: сначала {first.name}, затем {second.name}."
+    )
+
+
+# Pair -> tick counter of the last exchange; grows only with real meetings.
+_pair_cooldown: dict[frozenset[uuid.UUID], int] = {}
+_dialogue_tick_counter = 0
+
+
+async def _maybe_dialogue(rnd: random.Random) -> bool:
+    """Neighboring agents exchange a short line each (LLM or template)."""
+    global _dialogue_tick_counter
+    _dialogue_tick_counter += 1
+    if len(_pair_cooldown) > 500:
+        _pair_cooldown.clear()
+
+    agents = agent_service.get_all_agents()
+    eligible: list[tuple[Agent, Agent, frozenset[uuid.UUID]]] = []
+    for index, first in enumerate(agents):
+        for second in agents[index + 1 :]:
+            if abs(first.position_x - second.position_x) > 1:
+                continue
+            if abs(first.position_y - second.position_y) > 1:
+                continue
+            key = frozenset((first.id, second.id))
+            last = _pair_cooldown.get(key, _dialogue_tick_counter - DIALOGUE_COOLDOWN)
+            if _dialogue_tick_counter - last >= DIALOGUE_COOLDOWN:
+                eligible.append((first, second, key))
+    if not eligible:
+        return False
+
+    first, second, key = rnd.choice(eligible)
+    lines: tuple[str, str] | None = None
+    if llm_client.available:
+        biome = world_service.get_tile_biome(first.position_x, first.position_y)
+        lines = await llm_client.dialogue(_dialogue_context(first, second, biome))
+    if lines is None:
+        lines = rnd.choice(DIALOGUE_TEMPLATES)
+    _pair_cooldown[key] = _dialogue_tick_counter
+
+    for speaker, line in ((first, lines[0]), (second, lines[1])):
+        thought = agent_service.add_thought(speaker.id, line, "dialogue")
+        await _broadcast("agent:think", agent_service.thought_to_shared(thought))
+    return True
 
 
 def _step_target(x: int, y: int, rnd: random.Random) -> tuple[int, int]:
@@ -191,6 +259,8 @@ async def tick(rnd: random.Random) -> None:
 
         if moved or thought_sent or goal_sent or rnd.random() < 0.2:
             await _broadcast("agent:spawn", agent_service.to_shared_format(agent))
+
+    await _maybe_dialogue(rnd)
 
 
 async def world_tick_loop() -> None:
