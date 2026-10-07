@@ -34,18 +34,22 @@
   --color-pixel-purple-400: #a855f7;
   --color-pixel-cyan-400: #55e0ff;
 
-  --color-biome-plains: #4a7c2a;
-  --color-biome-forest: #2a5c1a;
-  --color-biome-mountain: #6a6a6a;
-  --color-biome-water: #1a4a7a;
-  --color-biome-desert: #c2a85c;
-  --color-biome-city: #5f5f70;
+  --color-biome-plains: #4f8530;
+  --color-biome-forest: #2d5f20;
+  --color-biome-mountain: #706d75;
+  --color-biome-water: #215483;
+  --color-biome-desert: #cbb066;
+  --color-biome-city: #515163;
 }
 
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
+/* Must live in @layer base: Tailwind v4 puts utilities into @layer utilities,
+   and unlayered CSS would beat them, killing every padding/margin utility. */
+@layer base {
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
 }
 
 html {

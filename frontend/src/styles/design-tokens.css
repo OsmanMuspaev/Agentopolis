@@ -38,12 +38,12 @@
   --color-pixel-muted-foreground: #8888aa;
 
   /* Biome colors */
-  --color-biome-plains: #4a7c2a;
-  --color-biome-forest: #2a5c1a;
-  --color-biome-mountain: #6a6a6a;
-  --color-biome-water: #1a4a7a;
-  --color-biome-desert: #c2a85c;
-  --color-biome-city: #5a5a5a;
+  --color-biome-plains: #4f8530;
+  --color-biome-forest: #2d5f20;
+  --color-biome-mountain: #706d75;
+  --color-biome-water: #215483;
+  --color-biome-desert: #cbb066;
+  --color-biome-city: #515163;
 
   /* Spacing - 4px base (pixel-perfect) */
   --space-px: 1px;
