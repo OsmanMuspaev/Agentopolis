@@ -9,6 +9,7 @@ export function useWebSocket() {
   const addThought = useAgentStore((s) => s.addThought);
   const upsertGoal = useAgentStore((s) => s.upsertGoal);
   const addEvent = useAgentStore((s) => s.addEvent);
+  const addSpeak = useAgentStore((s) => s.addSpeak);
   const setConnected = useAgentStore((s) => s.setConnected);
   const applySnapshot = useAgentStore((s) => s.applySnapshot);
 
@@ -36,6 +37,7 @@ export function useWebSocket() {
           break;
 
         case "agent:speak":
+          addSpeak(message.payload);
           break;
 
         case "world:event":
@@ -47,7 +49,7 @@ export function useWebSocket() {
           break;
       }
     },
-    [updateAgent, moveAgent, addThought, upsertGoal, addEvent, applySnapshot]
+    [updateAgent, moveAgent, addThought, upsertGoal, addEvent, addSpeak, applySnapshot]
   );
 
   useEffect(() => {

@@ -15,6 +15,13 @@ const statConfig = [
   { key: "happiness", label: "СЧАСТЬЕ", color: "#44ff44", glow: "text-pixel-green-400", icon: "★" },
 ] as const;
 
+const THOUGHT_META: Record<string, { label: string; cls: string }> = {
+  observation: { label: "НАБЛЮДЕНИЕ", cls: "text-pixel-blue-400" },
+  plan: { label: "ПЛАН", cls: "text-pixel-green-400" },
+  reflection: { label: "РАЗМЫШЛЕНИЕ", cls: "text-pixel-purple-400" },
+  dialogue: { label: "ДИАЛОГ", cls: "text-pixel-amber-400" },
+};
+
 function paletteIndex(id: string): number {
   let hash = 0;
   for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) | 0;
@@ -175,15 +182,24 @@ export function AgentPanel({ agent, thoughts, goals, className }: AgentPanelProp
               {thoughts
                 .slice(-6)
                 .reverse()
-                .map((thought) => (
-                  <div
-                    key={thought.timestamp + thought.agentId}
-                    className="pixel-border p-2 pixel-font-body text-[13px] text-pixel-blue-400 bg-pixel-darker"
-                  >
-                    <span className="text-pixel-muted-foreground">[{thought.type}]</span>{" "}
-                    {thought.thought}
-                  </div>
-                ))}
+                .map((thought) => {
+                  const meta = THOUGHT_META[thought.type];
+                  const isDialogue = thought.type === "dialogue";
+                  return (
+                    <div
+                      key={thought.timestamp + thought.agentId}
+                      className={cn(
+                        "pixel-border p-2 pixel-font-body text-[13px] bg-pixel-darker",
+                        meta?.cls ?? "text-pixel-blue-400"
+                      )}
+                    >
+                      <span className="text-pixel-muted-foreground">
+                        [{meta?.label ?? thought.type}]
+                      </span>{" "}
+                      {isDialogue ? `«${thought.thought}»` : thought.thought}
+                    </div>
+                  );
+                })}
             </div>
           </section>
         )}

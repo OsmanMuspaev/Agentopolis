@@ -122,6 +122,29 @@ describe("agent store", () => {
     expect(useAgentStore.getState().thoughts).toHaveLength(100);
   });
 
+  it("appends speaks with incrementing ids", () => {
+    const payload = { from: AGENT_ID, to: AGENT_ID, text: "привет" };
+    useAgentStore.getState().addSpeak(payload);
+    useAgentStore.getState().addSpeak(payload);
+
+    const speaks = useAgentStore.getState().speaks;
+    expect(speaks).toHaveLength(2);
+    expect(speaks[0]?.id).toBe(1);
+    expect(speaks[1]?.id).toBe(2);
+    expect(speaks[0]?.timestamp).toBeTruthy();
+  });
+
+  it("caps speaks at 30 entries", () => {
+    for (let i = 0; i < 40; i++) {
+      useAgentStore.getState().addSpeak({ from: AGENT_ID, to: AGENT_ID, text: `l${i}` });
+    }
+
+    const speaks = useAgentStore.getState().speaks;
+    expect(speaks).toHaveLength(30);
+    expect(speaks.at(-1)?.text).toBe("l39");
+    expect(speaks.at(-1)?.id).toBe(40);
+  });
+
   it("inserts then updates goals by id", () => {
     const goal = makeGoal(AGENT_ID, "22222222-2222-4222-8222-222222222222");
 

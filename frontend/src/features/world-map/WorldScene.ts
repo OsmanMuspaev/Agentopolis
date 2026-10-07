@@ -17,6 +17,7 @@ interface AgentSprite extends Phaser.GameObjects.Sprite {
   shadow: Phaser.GameObjects.Ellipse;
   bubble?: Phaser.GameObjects.Container | undefined;
   bubbleText?: Phaser.GameObjects.Text | undefined;
+  speakBubble?: Phaser.GameObjects.Container | undefined;
   moving: boolean;
   baseY: number;
 }
@@ -524,6 +525,7 @@ export class WorldScene extends Phaser.Scene {
       sprite.shadow.destroy();
       sprite.nameText.destroy();
       if (sprite.bubble) sprite.bubble.destroy();
+      if (sprite.speakBubble) sprite.speakBubble.destroy();
       sprite.destroy();
       this.agents.delete(id);
     }
@@ -617,6 +619,7 @@ export class WorldScene extends Phaser.Scene {
       sprite.shadow.setPosition(sprite.x, sprite.baseY - 2);
       sprite.nameText.setPosition(sprite.x, sprite.baseY - 30);
       if (sprite.bubble) sprite.bubble.setPosition(sprite.x, sprite.baseY - 46);
+      if (sprite.speakBubble) sprite.speakBubble.setPosition(sprite.x, sprite.baseY - 68);
       if (sprite.moving) {
         const frame = Math.floor(this.time.now / 150) % 2;
         sprite.setFrame(this.agentFrameIndex(sprite.agentData) * 2 + frame);
@@ -834,6 +837,55 @@ export class WorldScene extends Phaser.Scene {
       duration: 950,
       ease: "Cubic.easeOut",
       onComplete: () => ring.destroy(),
+    });
+  }
+
+  /** Transient amber bubble above an agent for one spoken dialogue line. */
+  showSpeakBubble(agentId: string, text: string) {
+    const sprite = this.agents.get(agentId);
+    if (!sprite) return;
+
+    if (sprite.speakBubble) {
+      sprite.speakBubble.destroy();
+      sprite.speakBubble = undefined;
+    }
+
+    const short = text.length > 80 ? `${text.slice(0, 77)}…` : text;
+    const container = this.add.container(sprite.x, sprite.baseY - 68);
+    const bg = this.add.image(0, 0, "bubble");
+    const label = this.add
+      .text(0, -4, short, {
+        fontFamily: "VT323, monospace",
+        fontSize: "14px",
+        color: "#ffd27a",
+        align: "center",
+        wordWrap: { width: 104 },
+      })
+      .setOrigin(0.5);
+    container.add([bg, label]);
+    container.setDepth(1e6 + 1);
+    container.setAlpha(0);
+
+    sprite.speakBubble = container;
+
+    this.tweens.add({
+      targets: container,
+      alpha: 1,
+      duration: 180,
+      ease: "Back.easeOut",
+    });
+
+    this.time.delayedCall(3800, () => {
+      if (!container.scene) return;
+      this.tweens.add({
+        targets: container,
+        alpha: 0,
+        duration: 300,
+        onComplete: () => {
+          container.destroy();
+          if (sprite.speakBubble === container) sprite.speakBubble = undefined;
+        },
+      });
     });
   }
 }

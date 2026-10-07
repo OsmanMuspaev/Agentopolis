@@ -23,7 +23,7 @@
   "files": {
     "ignoreUnknown": false,
     "include": ["**"],
-    "ignore": ["dist", "node_modules", ".git"],
+    "ignore": ["dist", "node_modules", ".git", "test-results", "playwright-report"],
     "maxSize": 2097152
   }
 }

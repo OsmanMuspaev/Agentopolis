@@ -46,17 +46,39 @@ async def test_adjacent_agents_exchange_dialogue_with_template_fallback() -> Non
     async def dead_dialogue(context: str) -> tuple[str, str] | None:
         return None
 
+    broadcasts: list[tuple[str, dict[str, object]]] = []
+
+    async def capture(msg_type: str, payload: dict[str, object]) -> None:
+        broadcasts.append((msg_type, payload))
+
     llm_module.llm_client.dialogue = dead_dialogue  # type: ignore[method-assign]
+    original_broadcast = tick_module._broadcast
+    tick_module._broadcast = capture
     try:
         exchanged = await tick_module._maybe_dialogue(random.Random(3))
     finally:
         llm_module.llm_client.dialogue = original_dialogue  # type: ignore[method-assign]
+        tick_module._broadcast = original_broadcast
 
     assert exchanged is True
     first_thoughts = agent_service.get_agent_thoughts(first.id, limit=50)
     second_thoughts = agent_service.get_agent_thoughts(second.id, limit=50)
     assert first_thoughts[-1].thought_type == "dialogue"
     assert second_thoughts[-1].thought_type == "dialogue"
+
+    # each line is announced as agent:speak for map bubbles
+    speaks = [payload for kind, payload in broadcasts if kind == "agent:speak"]
+    assert len(speaks) == 2
+    assert speaks[0] == {
+        "from": str(first.id),
+        "to": str(second.id),
+        "text": first_thoughts[-1].thought,
+    }
+    assert speaks[1] == {
+        "from": str(second.id),
+        "to": str(first.id),
+        "text": second_thoughts[-1].thought,
+    }
 
     # same pair within the cooldown window: no second exchange
     assert await tick_module._maybe_dialogue(random.Random(4)) is False

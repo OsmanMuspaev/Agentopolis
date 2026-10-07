@@ -161,9 +161,16 @@ async def _maybe_dialogue(rnd: random.Random) -> bool:
         lines = rnd.choice(DIALOGUE_TEMPLATES)
     _pair_cooldown[key] = _dialogue_tick_counter
 
-    for speaker, line in ((first, lines[0]), (second, lines[1])):
+    for speaker, listener, line in (
+        (first, second, lines[0]),
+        (second, first, lines[1]),
+    ):
         thought = agent_service.add_thought(speaker.id, line, "dialogue")
         await _broadcast("agent:think", agent_service.thought_to_shared(thought))
+        await _broadcast(
+            "agent:speak",
+            {"from": str(speaker.id), "to": str(listener.id), "text": line},
+        )
     return True
 
 

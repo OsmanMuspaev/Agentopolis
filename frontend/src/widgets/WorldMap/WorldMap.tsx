@@ -10,6 +10,7 @@ interface WorldMapProps {
   buildings: Building[];
   selectedAgentId: string | null;
   lastEvent: WorldEvent | null;
+  lastSpeak: { id: number; from: string; text: string } | null;
   onAgentSelect: (agent: Agent | null) => void;
   className?: string;
 }
@@ -20,6 +21,7 @@ export function WorldMap({
   buildings,
   selectedAgentId,
   lastEvent,
+  lastSpeak,
   onAgentSelect,
   className,
 }: WorldMapProps) {
@@ -28,6 +30,7 @@ export function WorldMap({
   const sceneRef = useRef<WorldScene | null>(null);
   const selectRef = useRef(onAgentSelect);
   const flashedEventRef = useRef<string | null>(null);
+  const flashedSpeakRef = useRef<number | null>(null);
   const [isReady, setIsReady] = useState(false);
 
   selectRef.current = onAgentSelect;
@@ -103,6 +106,13 @@ export function WorldMap({
     flashedEventRef.current = lastEvent.id;
     sceneRef.current?.flashEvent(lastEvent);
   }, [isReady, lastEvent]);
+
+  useEffect(() => {
+    if (!isReady || !lastSpeak) return;
+    if (flashedSpeakRef.current === lastSpeak.id) return;
+    flashedSpeakRef.current = lastSpeak.id;
+    sceneRef.current?.showSpeakBubble(lastSpeak.from, lastSpeak.text);
+  }, [isReady, lastSpeak]);
 
   return (
     <div

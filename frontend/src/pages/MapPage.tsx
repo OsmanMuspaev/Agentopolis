@@ -4,9 +4,11 @@ import {
   useAgentStore,
   useAgentThoughts,
   useConnectionStatus,
+  useLastSpeak,
   useSelectedAgent,
   useWorldEvents,
 } from "@/features/agent-sync/model/store";
+import { buildFeedItems } from "@/lib/feed";
 import { cn } from "@/lib/utils";
 import { AgentPanel } from "@/widgets/AgentPanel/AgentPanel";
 import { ChatInput } from "@/widgets/ChatInput/ChatInput";
@@ -52,16 +54,22 @@ export function MapPage() {
   const agentsMap = useAgentStore((s) => s.agents);
   const map = useAgentStore((s) => s.map);
   const buildings = useAgentStore((s) => s.buildings);
+  const speaks = useAgentStore((s) => s.speaks);
   const setSelectedAgent = useAgentStore((s) => s.setSelectedAgent);
   const selectedAgent = useSelectedAgent();
   const thoughts = useAgentThoughts(selectedAgent?.id);
   const goals = useAgentGoals(selectedAgent?.id);
   const events = useWorldEvents();
+  const lastSpeak = useLastSpeak();
   const isConnected = useConnectionStatus();
   const [showScanlines, setShowScanlines] = useState(true);
 
   const agents = useMemo(() => Array.from(agentsMap.values()), [agentsMap]);
   const lastEvent = events.length > 0 ? (events[events.length - 1] as WorldEvent) : null;
+  const feedItems = useMemo(
+    () => buildFeedItems(events, speaks, agentsMap, 6),
+    [events, speaks, agentsMap]
+  );
 
   const handleAgentSelect = useCallback(
     (agent: { id: string } | null) => {
@@ -93,8 +101,6 @@ export function MapPage() {
     link.click();
     URL.revokeObjectURL(url);
   };
-
-  const feed = [...events].reverse().slice(0, 6);
 
   return (
     <div className="h-screen bg-pixel-darker pixel-font-body flex flex-col overflow-hidden">
@@ -152,35 +158,61 @@ export function MapPage() {
             buildings={buildings}
             selectedAgentId={selectedAgent?.id ?? null}
             lastEvent={lastEvent}
+            lastSpeak={lastSpeak}
             onAgentSelect={handleAgentSelect}
             className={showScanlines ? "" : "no-fx"}
           />
 
           <div className="pointer-events-none absolute left-3 bottom-3 z-30 flex flex-col gap-2 max-w-[360px]">
-            {feed.map((event) => (
-              <div
-                key={event.id}
-                className="event-card pixel-border px-2 py-1 flex items-start gap-2 animate-slide-in"
-              >
-                <PixelIcon frame={EVENT_ICON[event.type] ?? 7} />
-                <div className="min-w-0">
-                  <div
-                    className={cn(
-                      "pixel-font-display text-[8px] uppercase",
-                      EVENT_ACCENT[event.type] ?? "text-pixel-muted-foreground"
-                    )}
-                  >
-                    {event.title}
+            {feedItems.map((item) =>
+              item.kind === "event" ? (
+                <div
+                  key={item.key}
+                  className="event-card pixel-border px-2 py-1 flex items-start gap-2 animate-slide-in"
+                >
+                  <PixelIcon frame={EVENT_ICON[item.event.type] ?? 7} />
+                  <div className="min-w-0">
+                    <div
+                      className={cn(
+                        "pixel-font-display text-[8px] uppercase",
+                        EVENT_ACCENT[item.event.type] ?? "text-pixel-muted-foreground"
+                      )}
+                    >
+                      {item.event.title}
+                    </div>
+                    <div className="pixel-font-body text-[12px] leading-tight text-pixel-white truncate">
+                      {item.event.description}
+                    </div>
                   </div>
-                  <div className="pixel-font-body text-[12px] leading-tight text-pixel-white truncate">
-                    {event.description}
+                  <span className="pixel-font-display text-[8px] text-pixel-muted-foreground ml-auto">
+                    {item.event.severity}
+                  </span>
+                </div>
+              ) : (
+                <div
+                  key={item.key}
+                  className="dialogue-card pixel-border px-2 py-1 flex items-start gap-2 animate-slide-in bg-pixel-darker/85"
+                >
+                  <span
+                    aria-hidden
+                    className="pixel-border shrink-0 px-1 leading-tight text-pixel-amber-400 text-[10px]"
+                  >
+                    »
+                  </span>
+                  <div className="min-w-0">
+                    <div className="pixel-font-display text-[8px] uppercase text-pixel-amber-400">
+                      ДИАЛОГ · {item.fromName}
+                    </div>
+                    <div className="pixel-font-body text-[12px] leading-tight text-pixel-white truncate">
+                      «{item.speak.text}»
+                    </div>
+                    <div className="pixel-font-body text-[10px] text-pixel-muted-foreground truncate">
+                      → {item.toName}
+                    </div>
                   </div>
                 </div>
-                <span className="pixel-font-display text-[8px] text-pixel-muted-foreground ml-auto">
-                  {event.severity}
-                </span>
-              </div>
-            ))}
+              )
+            )}
           </div>
 
           <div className="pointer-events-none absolute right-3 bottom-3 z-30 pixel-border px-2 py-1 bg-pixel-darker/80 hidden lg:block">

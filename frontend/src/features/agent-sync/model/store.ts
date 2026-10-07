@@ -9,11 +9,20 @@ import type {
 } from "@agentopolis/shared-types";
 import { create } from "zustand";
 
+export interface AgentSpeak {
+  id: number;
+  from: string;
+  to: string;
+  text: string;
+  timestamp: string;
+}
+
 interface AgentState {
   agents: Map<string, Agent>;
   thoughts: AgentThought[];
   goals: AgentGoal[];
   events: WorldEvent[];
+  speaks: AgentSpeak[];
   map: MapInfo | null;
   buildings: Building[];
   selectedAgentId: string | null;
@@ -30,6 +39,7 @@ interface AgentActions {
   upsertGoal: (goal: AgentGoal) => void;
   setEvents: (events: WorldEvent[]) => void;
   addEvent: (event: WorldEvent) => void;
+  addSpeak: (payload: { from: string; to: string; text: string }) => void;
   setSelectedAgent: (id: string | null) => void;
   setConnected: (connected: boolean) => void;
   applySnapshot: (snapshot: WorldSnapshot) => void;
@@ -41,6 +51,7 @@ const initialState: AgentState = {
   thoughts: [],
   goals: [],
   events: [],
+  speaks: [],
   map: null,
   buildings: [],
   selectedAgentId: null,
@@ -103,6 +114,17 @@ export const useAgentStore = create<AgentState & AgentActions>((set) => ({
       events: [...state.events.slice(-49), event],
     })),
 
+  addSpeak: (payload) =>
+    set((state) => {
+      const lastId = state.speaks.at(-1)?.id ?? 0;
+      const speak: AgentSpeak = {
+        ...payload,
+        id: lastId + 1,
+        timestamp: new Date().toISOString(),
+      };
+      return { speaks: [...state.speaks.slice(-29), speak] };
+    }),
+
   setSelectedAgent: (id) => set({ selectedAgentId: id }),
 
   setConnected: (connected) => set({ isConnected: connected }),
@@ -137,3 +159,5 @@ export const useAgentGoals = (agentId?: string) => {
 
 export const useWorldEvents = () => useAgentStore((s) => s.events);
 export const useConnectionStatus = () => useAgentStore((s) => s.isConnected);
+
+export const useLastSpeak = () => useAgentStore((s) => s.speaks.at(-1) ?? null);

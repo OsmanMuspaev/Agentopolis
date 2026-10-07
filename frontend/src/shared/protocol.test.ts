@@ -43,6 +43,10 @@ describe("shared protocol", () => {
         },
       },
       { type: "world:event", payload: snapshot.events[0] },
+      {
+        type: "agent:speak",
+        payload: { from: snapshot.agents[0]?.id, to: snapshot.agents[0]?.id, text: "привет" },
+      },
       { type: "user:inject", payload: { event: "rain", params: { severity: 7 } } },
       { type: "sync:request", payload: { clientId: "33333333-3333-4333-8333-333333333333" } },
       { type: "error", payload: { code: "bad", message: "boom" } },
