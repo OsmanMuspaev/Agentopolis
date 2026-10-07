@@ -255,6 +255,12 @@ class WorldService:
     # ------------------------------------------------------------------ #
     # Events                                                              #
     # ------------------------------------------------------------------ #
+    def get_all_events(self) -> list[WorldEvent]:
+        return list(self._events)
+
+    def restore_events(self, events: list[WorldEvent]) -> None:
+        self._events = list(events)
+
     def inject_event(
         self,
         event_text: str,

@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8000
 
-    database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/agentopolis"
+    database_url: str = "sqlite+aiosqlite:///./data/agentopolis.db"
     redis_url: str = "redis://localhost:6379/0"
 
     llm_enabled: bool = True
@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     tile_size: int = 32
     max_agents: int = 50
     tick_interval: float = 1.0
+    save_every_ticks: int = 5
 
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 

@@ -44,3 +44,6 @@ Desktop.ini
 # Playwright
 test-results/
 playwright-report/
+
+# Backend data (SQLite snapshots)
+backend/data/

@@ -9,6 +9,8 @@ from fastapi.responses import JSONResponse
 from app.api import agents, websocket, world
 from app.core.config import get_settings
 from app.domain.world.tick import world_tick_loop
+from app.infrastructure.database import create_tables, dispose_database
+from app.infrastructure.persistence import persistence
 from app.infrastructure.websocket.manager import connection_manager
 
 settings = get_settings()
@@ -17,12 +19,22 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await connection_manager.startup()
+    try:
+        await create_tables()
+        await persistence.restore()
+    except Exception as exc:  # noqa: BLE001 - a broken snapshot must not block startup
+        print(f"[persistence] restore failed, starting fresh: {exc}")
     task = asyncio.create_task(world_tick_loop())
     yield
     task.cancel()
     with suppress(asyncio.CancelledError):
         await task
+    try:
+        await persistence.save()
+    except Exception as exc:  # noqa: BLE001 - best effort on shutdown
+        print(f"[persistence] save on shutdown failed: {exc}")
     await connection_manager.shutdown()
+    await dispose_database()
 
 
 app = FastAPI(

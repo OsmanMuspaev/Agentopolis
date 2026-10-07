@@ -9,6 +9,7 @@ from app.domain.agents.llm import llm_client
 from app.domain.agents.service import agent_service
 from app.domain.world.models import BiomeType
 from app.domain.world.service import world_service
+from app.infrastructure.persistence import persistence
 from app.infrastructure.websocket.manager import connection_manager
 
 if TYPE_CHECKING:
@@ -195,9 +196,14 @@ async def tick(rnd: random.Random) -> None:
 async def world_tick_loop() -> None:
     settings = get_settings()
     rnd = random.Random(7)
+    ticks_since_save = 0
     while True:
         await asyncio.sleep(settings.tick_interval)
         try:
             await tick(rnd)
+            ticks_since_save += 1
+            if ticks_since_save >= settings.save_every_ticks:
+                ticks_since_save = 0
+                await persistence.save()
         except Exception as exc:  # noqa: BLE001 - keep the loop alive
             print(f"[tick] error: {exc}")

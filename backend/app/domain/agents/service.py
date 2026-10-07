@@ -74,6 +74,22 @@ class AgentService:
     def get_all_agents(self) -> list[Agent]:
         return list(self._agents.values())
 
+    def restore_state(
+        self,
+        agents: list[Agent],
+        thoughts: list[AgentThought],
+        goals: list[AgentGoal],
+    ) -> None:
+        self._agents = {agent.id: agent for agent in agents}
+        self._thoughts = sorted(thoughts, key=lambda t: t.created_at)
+        self._goals = {goal.id: goal for goal in goals}
+
+    def get_all_thoughts(self) -> list[AgentThought]:
+        return list(self._thoughts)
+
+    def get_all_goals(self) -> list[AgentGoal]:
+        return list(self._goals.values())
+
     def update_agent(self, agent_id: uuid.UUID, update: AgentUpdate) -> Agent | None:
         agent = self._agents.get(agent_id)
         if not agent:
