@@ -13,8 +13,8 @@ import { cn } from "@/lib/utils";
 import { AgentPanel } from "@/widgets/AgentPanel/AgentPanel";
 import { ChatInput } from "@/widgets/ChatInput/ChatInput";
 import { WorldMap } from "@/widgets/WorldMap/WorldMap";
-import type { WorldEvent } from "@agentopolis/shared-types";
-import { useCallback, useMemo, useState } from "react";
+import type { AgentGoal, WorldEvent } from "@agentopolis/shared-types";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 /** Frame indexes inside /assets/icons.png */
 const EVENT_ICON: Record<WorldEvent["type"], number> = {
@@ -56,6 +56,7 @@ export function MapPage() {
   const buildings = useAgentStore((s) => s.buildings);
   const speaks = useAgentStore((s) => s.speaks);
   const setSelectedAgent = useAgentStore((s) => s.setSelectedAgent);
+  const upsertGoal = useAgentStore((s) => s.upsertGoal);
   const selectedAgent = useSelectedAgent();
   const thoughts = useAgentThoughts(selectedAgent?.id);
   const goals = useAgentGoals(selectedAgent?.id);
@@ -84,6 +85,27 @@ export function MapPage() {
     },
     [injectEvent]
   );
+
+  // Goals are only broadcast on rare ticks, so a fresh page load would leave
+  // the КВЕСТЫ section empty — backfill them over REST on selection.
+  useEffect(() => {
+    const agentId = selectedAgent?.id;
+    if (!agentId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/agents/${agentId}/goals`);
+        if (!res.ok) return;
+        const goals = (await res.json()) as AgentGoal[];
+        if (!cancelled) for (const goal of goals) upsertGoal(goal);
+      } catch {
+        /* REST backfill is best-effort; WS updates still arrive */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedAgent?.id, upsertGoal]);
 
   const handleSave = () => {
     const snapshot = {
@@ -219,27 +241,27 @@ export function MapPage() {
             <div className="pixel-font-display text-[8px] text-pixel-secondary mb-1">БИОМЫ</div>
             <div className="grid grid-cols-3 gap-x-3 gap-y-0.5 pixel-font-body text-[11px] text-pixel-muted-foreground">
               <span className="flex items-center gap-1">
-                <i className="legend-swatch" style={{ background: "#4a7c2a" }} />
+                <i className="legend-swatch" style={{ background: "#4f8530" }} />
                 равнины
               </span>
               <span className="flex items-center gap-1">
-                <i className="legend-swatch" style={{ background: "#2a5c1a" }} />
+                <i className="legend-swatch" style={{ background: "#2d5f20" }} />
                 лес
               </span>
               <span className="flex items-center gap-1">
-                <i className="legend-swatch" style={{ background: "#6a6a6a" }} />
+                <i className="legend-swatch" style={{ background: "#706d75" }} />
                 горы
               </span>
               <span className="flex items-center gap-1">
-                <i className="legend-swatch" style={{ background: "#1a4a7a" }} />
+                <i className="legend-swatch" style={{ background: "#215483" }} />
                 вода
               </span>
               <span className="flex items-center gap-1">
-                <i className="legend-swatch" style={{ background: "#c2a85c" }} />
+                <i className="legend-swatch" style={{ background: "#cbb066" }} />
                 пустыня
               </span>
               <span className="flex items-center gap-1">
-                <i className="legend-swatch" style={{ background: "#5f5f70" }} />
+                <i className="legend-swatch" style={{ background: "#515163" }} />
                 город
               </span>
             </div>
