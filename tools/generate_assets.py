@@ -40,6 +40,7 @@ PAL = {
     "water_shallow": "#3f92cf",
     "water_foam": "#a8d8f0",
     "water_glint": "#6fb4e0",
+    "shallow_sand": "#8fb5a4",  # sandy bottom read through blue (low contrast)
     # sand / desert
     "sand": "#cbb066",
     "sand_dark": "#ab8e46",
@@ -58,6 +59,14 @@ PAL = {
     "cobble_dark": "#49495c",
     "cobble_light": "#84849a",
     "grout": "#3a3a4a",
+    "street": "#3e3e4e",  # dark stone street
+    "street_dark": "#2c2c3a",
+    "street_light": "#52526a",
+    "pavement": "#9a9ab0",  # light sidewalk slabs
+    "pavement_dark": "#7e7e94",
+    "pavement_light": "#b4b4c8",
+    "plaster_green": "#b8c99a",
+    "plaster_green_dark": "#93a57b",
     # dirt path
     "dirt": "#7e5f38",
     "dirt_dark": "#60462a",
@@ -313,6 +322,20 @@ def tile_grass(seed: int, style: str = "blades") -> Image.Image:
             y = rnd.randint(4, TILE - 2)
             draw.point((x, y), fill=color("grass_light"))
             draw.point((x, y - 1), fill=color("grass_light"))
+    elif style == "mixed":
+        for _ in range(4):  # blade tufts
+            x = rnd.randint(2, TILE - 3)
+            y = rnd.randint(6, TILE - 2)
+            for i in range(3):
+                draw.point((x + (i % 2), y - i), fill=color("grass_light" if i else "grass"))
+        for _ in range(3):  # pebble pairs
+            x, y = rnd.randint(2, TILE - 3), rnd.randint(3, TILE - 3)
+            draw.point((x, y), fill=color("grass_light"))
+            draw.point((x, y + 1), fill=color("grass_dark"))
+        for _ in range(3):  # moss dots
+            x, y = rnd.randint(1, TILE - 3), rnd.randint(2, TILE - 3)
+            draw.point((x, y), fill=color("grass_deep"))
+            draw.point((x + 1, y), fill=color("grass_deep"))
     else:  # "tufts"
         for _ in range(4):  # taller tufts (3px high)
             x = rnd.randint(2, TILE - 3)
@@ -565,25 +588,57 @@ def _cobble_grid(seed: int, stone_w: int, stone_h: int, tones: list[str], grout:
 
 
 def tile_cobble(seed: int) -> Image.Image:
+    """Sidewalk: large light paving slabs with joints.
+
+    Stone cell must divide TILE so the grid wraps seamlessly across tiles.
+    """
     return _cobble_grid(
-        seed, 8, 7, ["cobble", "cobble", "cobble_light", shade("cobble", 0.9)], "grout"
+        seed, 16, 8, ["pavement", "pavement", "pavement_light", "pavement_dark"], "grout"
     )
 
 
 def tile_cobble_alt(seed: int) -> Image.Image:
+    """Sidewalk alt: small brick-like setts (a different rhythm)."""
     return _cobble_grid(
-        seed + 4, 7, 6, ["cobble", shade("cobble", 1.12), "cobble_dark"], "grout"
+        seed + 4, 8, 4, ["pavement", shade("pavement", 1.08), "pavement_dark"], "grout"
     )
 
 
 def tile_cobble_plaza(seed: int) -> Image.Image:
-    return _cobble_grid(
-        seed + 9,
-        11,
-        8,
-        ["cobble_light", "cobble", "cobble", shade("cobble", 1.15)],
-        "grout",
-    )
+    """Plaza: broad slabs with dark stone insets at the joints."""
+    img = _cobble_grid(seed + 9, 16, 8, ["pavement", "pavement", "pavement_light"], "grout")
+    draw = SafeDraw(img)
+    # joints land at x = 0/16 (even rows) or 8/24 (odd rows), y = 0/8/16/24
+    for cx, cy in ((8, 8), (24, 8), (16, 16), (8, 24), (24, 24)):
+        rect(draw, cx - 1, cy - 1, 3, 3, "cobble_dark")
+        draw.point((cx, cy), fill=color("cobble"))
+    return img
+
+
+def tile_street(seed: int) -> Image.Image:
+    """Dark stone street — reads as a city road next to the light sidewalk."""
+    img = _cobble_grid(seed + 60, 6, 5, ["street", "street", "street_light", "street_dark"], "grout")
+    draw = SafeDraw(img)
+    rnd = random.Random(seed * 5 + 3)
+    if seed == 1:
+        # worn path: scattered lighter stones down the middle
+        for _ in range(12):
+            x, y = rnd.randint(2, TILE - 3), rnd.randint(2, TILE - 3)
+            if 10 <= x <= 21:
+                draw.point((x, y), fill=color("street_light"))
+        # a crack
+        x, y = rnd.randint(4, TILE - 8), rnd.randint(3, TILE - 5)
+        for i in range(6):
+            draw.point((x + i, y + (i // 3)), fill=color("grout"))
+    else:
+        # drainage grate
+        rect(draw, 12, 13, 8, 6, "street_dark")
+        for gx in range(13, 19, 2):
+            draw.line([(gx, 14), (gx, 17)], fill=color("grout"))
+        for _ in range(6):  # small dark patches
+            x, y = rnd.randint(1, TILE - 2), rnd.randint(1, TILE - 2)
+            draw.point((x, y), fill=color("street_dark"))
+    return img
 
 
 def tile_dirt(seed: int) -> Image.Image:
@@ -643,24 +698,31 @@ def tile_water(frame: int) -> Image.Image:
 
 
 def _shallow_body(frame: int, seed: int) -> Image.Image:
-    """Shallow water: sandy bottom under soft horizontal ripples (water-dominant)."""
+    """Shallow water: sandy bottom read through calm blue ripples.
+
+    Low contrast on purpose — hard yellow patches over blue read as stains.
+    """
     img = new_canvas(TILE, TILE)
     draw = SafeDraw(img)
     rnd = random.Random(seed * 31 + frame)
     for y in range(TILE):
         for x in range(TILE):
-            bottom = fbm(x + seed, y + seed, 7.0, 77)
+            bottom = fbm(x + seed, y + seed, 6.0, 77)
+            if seed != 17:
+                bottom -= 0.14  # keep the alt frame as blue as the base frame
             # horizontal ripple bands (y-driven with a slight x wobble)
-            ripple = math.sin(y * 1.15 + math.sin(x * 0.35 + frame * 0.9) * 1.1 + frame * 1.3)
+            ripple = math.sin(y * 1.1 + math.sin(x * 0.4 + frame) * 0.9 + frame * 1.2)
             tone = "water_shallow"
-            if ripple > 0.55:
+            if ripple > 0.5:
                 tone = "water_light"
-            elif ripple < -0.6:
+            elif ripple < -0.55:
                 tone = "water"
-            if bottom > 0.74:  # sandy patches breathe through, but stay sparse
-                tone = "sand_light" if ripple > 0 else "sand"
+            if bottom > 0.7:
+                tone = "shallow_sand"  # muted sandy tint, never raw yellow
+            if bottom > 0.86 and ripple > 0.35:
+                tone = "sand_light"  # rare bright sand pixel on the crest
             draw.point((x, y), fill=color(tone))
-    for _ in range(5):  # foam flecks riding the crests
+    for _ in range(4):  # foam flecks riding the crests
         x = (rnd.randint(0, TILE - 1) + frame * 5) % TILE
         y = rnd.randint(2, TILE - 3)
         if rnd.random() < 0.6:
@@ -681,39 +743,56 @@ def tile_water_shallow_alt() -> Image.Image:
 # --------------------------------------------------------------------------- #
 # Props                                                                        #
 # --------------------------------------------------------------------------- #
-def prop_oak() -> Image.Image:
+def prop_oak(seed: int = 0) -> Image.Image:
     img = new_canvas(TILE, TILE)
     draw = SafeDraw(img)
+    rnd = random.Random(seed * 101 + 7)
+    jx = 0 if seed == 0 else rnd.randint(-2, 2)  # canopy shift
+    jw = 0 if seed == 0 else rnd.randint(-1, 2)  # canopy spread
+    tx = 14 if seed == 0 else rnd.choice((12, 13, 15))
     # trunk + roots
-    rect(draw, 14, 18, 5, 11, "wood")
-    rect(draw, 14, 18, 2, 11, "wood_light")
-    rect(draw, 18, 18, 1, 11, "wood_dark")
-    rect(draw, 11, 27, 4, 3, "wood_dark")
-    rect(draw, 19, 28, 4, 2, "wood_dark")
+    rect(draw, tx, 18, 5, 11, "wood")
+    rect(draw, tx, 18, 2, 11, "wood_light")
+    rect(draw, tx + 4, 18, 1, 11, "wood_dark")
+    rect(draw, tx - 3, 27, 4, 3, "wood_dark")
+    rect(draw, tx + 5, 28, 4, 2, "wood_dark")
     # canopy blobs (light from the top-left)
-    draw.ellipse([3, 9, 19, 26], fill=color("leaf_dark"))
-    draw.ellipse([13, 7, 29, 25], fill=color("leaf_dark"))
-    draw.ellipse([5, 5, 27, 23], fill=color("leaf"))
-    draw.ellipse([8, 3, 24, 15], fill=color("leaf_light"))
-    draw.ellipse([4, 10, 15, 21], fill=color("leaf"))
-    draw.ellipse([17, 11, 28, 21], fill=color("leaf"))
+    draw.ellipse([3 + jx - jw, 9, 19 + jx + jw, 26], fill=color("leaf_dark"))
+    draw.ellipse([13 + jx, 7 + abs(jx), 29 + jx + jw, 25], fill=color("leaf_dark"))
+    draw.ellipse([5 + jx - jw, 5, 27 + jx + jw, 23], fill=color("leaf"))
+    draw.ellipse([8 + jx, 3 + abs(jx) // 2, 24 + jx + jw, 15], fill=color("leaf_light"))
+    draw.ellipse([4 + jx, 10, 15 + jx, 21], fill=color("leaf"))
+    draw.ellipse([17 + jx, 11, 28 + jx + jw, 21], fill=color("leaf"))
     # gentle patch shading only — aggressive dithering reads as noise
-    texture_pass(img, "leaf", "leaf_light", "leaf_dark", seed=2, cell=6.0, hi=0.72, lo=0.28)
+    texture_pass(img, "leaf", "leaf_light", "leaf_dark", seed=seed + 2, cell=6.0, hi=0.72, lo=0.28)
     outline_image(img)
     return img
 
 
-def prop_pine() -> Image.Image:
+def prop_pine(seed: int = 0) -> Image.Image:
     img = new_canvas(TILE, TILE)
     draw = SafeDraw(img)
+    rnd = random.Random(seed * 89 + 3)
+    # seed 0 keeps the classic silhouette; others shift tier widths
+    if seed == 0:
+        tiers = [(13, 26, 15), (11, 21, 11), (8, 16, 7), (5, 11, 3)]
+        tx = 14
+    else:
+        w0 = rnd.choice((11, 12, 14))
+        tiers = [
+            (w0, 26, 15),
+            (w0 - 2, 21, 11),
+            (max(w0 - 5, 6), 16, 7),
+            (max(w0 - 8, 4), 11, 3),
+        ]
+        tx = rnd.choice((13, 14, 15))
     # trunk + root flare (kept visible below the lowest bough)
-    rect(draw, 14, 22, 5, 9, "wood")
-    rect(draw, 14, 22, 2, 9, "wood_light")
-    rect(draw, 18, 22, 1, 9, "wood_dark")
-    rect(draw, 12, 29, 3, 2, "wood_dark")
-    rect(draw, 19, 29, 3, 2, "wood_dark")
+    rect(draw, tx, 22, 5, 9, "wood")
+    rect(draw, tx, 22, 2, 9, "wood_light")
+    rect(draw, tx + 4, 22, 1, 9, "wood_dark")
+    rect(draw, tx - 2, 29, 3, 2, "wood_dark")
+    rect(draw, tx + 5, 29, 3, 2, "wood_dark")
     # bough tiers bottom -> top so upper layers overlap the lower ones
-    tiers = [(13, 26, 15), (11, 21, 11), (8, 16, 7), (5, 11, 3)]
     for half, y_base, y_tip in tiers:
         draw.polygon([(16, y_tip), (16 + half, y_base), (16 - half, y_base)], fill=color("leaf_pine"))
         draw.polygon(
@@ -729,7 +808,6 @@ def prop_pine() -> Image.Image:
             dip = 1 if (x - (16 - half)) % 4 < 2 and abs(x - 16) > 2 else 0
             draw.point((x, min(y_base + dip, TILE - 1)), fill=color("leaf_pine_dark"))
     # needle highlights along lit slopes
-    rnd = random.Random(5)
     for _ in range(14):
         x, y = rnd.randint(7, 24), rnd.randint(5, 24)
         p = img.getpixel((x, y))
@@ -739,12 +817,20 @@ def prop_pine() -> Image.Image:
     return img
 
 
-def prop_rock() -> Image.Image:
+def prop_rock(seed: int = 0) -> Image.Image:
     img = new_canvas(TILE, TILE)
     draw = SafeDraw(img)
-    draw.polygon([(5, 27), (7, 17), (13, 10), (21, 11), (27, 18), (27, 27)], fill=color("rock"))
-    draw.polygon([(13, 10), (21, 11), (17, 19), (10, 18)], fill=color("rock_light"))
-    draw.polygon([(21, 11), (27, 18), (27, 27), (17, 19)], fill=color("rock_dark"))
+    if seed == 0:
+        pts = [(5, 27), (7, 17), (13, 10), (21, 11), (27, 18), (27, 27)]
+        lit = [(13, 10), (21, 11), (17, 19), (10, 18)]
+    else:
+        # lower, wider boulder
+        pts = [(4, 28), (6, 20), (11, 13), (20, 12), (26, 17), (28, 24), (28, 28)]
+        lit = [(11, 13), (20, 12), (18, 20), (8, 21)]
+    draw.polygon(pts, fill=color("rock"))
+    draw.polygon(lit, fill=color("rock_light"))
+    right = [lit[1], pts[-2], pts[-1], lit[2]] if seed == 0 else [lit[1], pts[-3], pts[-2], pts[-1], lit[2]]
+    draw.polygon(right, fill=color("rock_dark"))
     # crack + moss
     for i in range(6):
         draw.point((11 + i, 21 + i // 2), fill=color("outline_soft"))
@@ -754,15 +840,22 @@ def prop_rock() -> Image.Image:
     return img
 
 
-def prop_bush() -> Image.Image:
+def prop_bush(seed: int = 0) -> Image.Image:
     img = new_canvas(TILE, TILE)
     draw = SafeDraw(img)
-    draw.ellipse([6, 14, 26, 29], fill=color("leaf_dark"))
-    draw.ellipse([8, 12, 24, 26], fill=color("leaf"))
-    draw.ellipse([10, 12, 20, 21], fill=color("leaf_light"))
-    texture_pass(img, "leaf", "leaf_light", "leaf_dark", seed=8, cell=3.5)
+    rnd = random.Random(seed * 47 + 11)
+    jx = 0 if seed == 0 else rnd.randint(-2, 1)
+    draw.ellipse([6 + jx, 14, 26 + jx, 29], fill=color("leaf_dark"))
+    draw.ellipse([8 + jx, 12, 24 + jx, 26], fill=color("leaf"))
+    draw.ellipse([10 + jx, 12, 20 + jx, 21], fill=color("leaf_light"))
+    texture_pass(img, "leaf", "leaf_light", "leaf_dark", seed=seed + 8, cell=3.5)
     draw = SafeDraw(img)
-    for x, y in ((13, 18), (19, 21), (16, 25), (21, 16)):
+    berries = (
+        ((13, 18), (19, 21), (16, 25), (21, 16))
+        if seed == 0
+        else tuple((rnd.randint(9, 23), rnd.randint(14, 26)) for _ in range(4))
+    )
+    for x, y in berries:
         draw.point((x, y), fill=color("red"))
         draw.point((x, y - 1), fill=color(shade("red", 1.2)))
     outline_image(img)
@@ -797,23 +890,37 @@ def prop_cactus() -> Image.Image:
     return img
 
 
-def prop_lamp() -> Image.Image:
+def prop_lamp(seed: int = 0) -> Image.Image:
+    """Two lantern styles: seed 0 = box lantern, seed 1 = round globe."""
     img = new_canvas(TILE, TILE)
     draw = SafeDraw(img)
-    # base
+    # stone base + post
     rect(draw, 12, 27, 9, 4, "rock_dark")
     rect(draw, 12, 27, 9, 1, "cobble_light")
-    # post
-    rect(draw, 15, 12, 3, 16, "rock_dark")
-    rect(draw, 15, 12, 1, 16, "cobble")
-    # lantern
-    rect(draw, 11, 4, 11, 9, "outline")
-    rect(draw, 12, 5, 9, 7, "window")
-    rect(draw, 12, 5, 9, 2, "white")
-    rect(draw, 12, 10, 9, 2, "window_dark")
-    # cap
-    draw.polygon([(10, 4), (17, 0), (24, 4)], fill=color("rock_dark"))
-    draw.point((17, 1), fill=color("cobble_light"))
+    rect(draw, 15, 11, 3, 17, "rock_dark")
+    rect(draw, 15, 11, 1, 17, "cobble")
+    rect(draw, 14, 21, 5, 2, "cobble_dark")  # collar
+    if seed == 0:
+        # box lantern: frame, warm glass, finial cap
+        rect(draw, 11, 4, 11, 9, "outline")
+        rect(draw, 12, 5, 9, 7, "window")
+        rect(draw, 12, 9, 9, 3, "window_dark")
+        draw.point((13, 6), fill=color("white"))
+        for gx in (14, 17):  # muntins
+            draw.line([(gx, 5), (gx, 11)], fill=color("outline"))
+        draw.line([(12, 8), (20, 8)], fill=color("outline"))
+        draw.polygon([(10, 4), (17, 0), (24, 4)], fill=color("rock_dark"))
+        draw.point((17, 1), fill=color("cobble_light"))
+        draw.point((17, 0), fill=color("cobble"))
+    else:
+        # round globe lantern
+        draw.ellipse([11, 3, 22, 13], fill=color("outline"))
+        draw.ellipse([12, 4, 21, 12], fill=color("window"))
+        draw.ellipse([13, 8, 20, 12], fill=color("window_dark"))
+        draw.point((14, 6), fill=color("white"))
+        rect(draw, 15, 2, 4, 2, "rock_dark")  # neck
+        draw.polygon([(13, 3), (17, 0), (21, 3)], fill=color("rock_dark"))
+        draw.point((17, 1), fill=color("cobble_light"))
     outline_image(img)
     return img
 
@@ -851,10 +958,10 @@ def prop_well() -> Image.Image:
     return img
 
 
-def prop_flower_patch() -> Image.Image:
+def prop_flower_patch(seed: int = 0) -> Image.Image:
     img = new_canvas(TILE, TILE)
     draw = SafeDraw(img)
-    rnd = random.Random(9)
+    rnd = random.Random(seed * 61 + 9)
     # grass blades (dense base so it reads as ground cover)
     for _ in range(18):
         x, y = rnd.randint(2, TILE - 3), rnd.randint(8, TILE - 2)
@@ -878,24 +985,45 @@ def prop_flower_patch() -> Image.Image:
     return img
 
 
-def prop_bench() -> Image.Image:
+def prop_bench(seed: int = 0) -> Image.Image:
+    """Two bench styles: seed 0 = classic slats, seed 1 = iron-frame park bench."""
     img = new_canvas(TILE, TILE)
     draw = SafeDraw(img)
-    # backrest
-    rect(draw, 5, 11, 22, 3, "wood")
-    rect(draw, 5, 11, 22, 1, "wood_light")
-    rect(draw, 5, 15, 22, 2, "wood")
-    rect(draw, 5, 15, 22, 1, "wood_light")
-    # supports
-    rect(draw, 6, 13, 2, 9, "wood_dark")
-    rect(draw, 24, 13, 2, 9, "wood_dark")
-    # seat
-    rect(draw, 4, 19, 24, 4, "wood")
-    rect(draw, 4, 19, 24, 1, "wood_light")
-    rect(draw, 4, 22, 24, 1, "wood_dark")
-    # legs
-    rect(draw, 6, 23, 3, 6, "wood_dark")
-    rect(draw, 23, 23, 3, 6, "wood_dark")
+    if seed == 0:
+        # backrest: two slats with grain
+        rect(draw, 5, 11, 22, 3, "wood")
+        rect(draw, 5, 11, 22, 1, "wood_light")
+        rect(draw, 5, 15, 22, 2, "wood")
+        rect(draw, 5, 15, 22, 1, "wood_light")
+        for gx in (9, 16, 23):  # grain ticks
+            draw.point((gx, 12), fill=color("wood_dark"))
+            draw.point((gx + 1, 16), fill=color("wood_dark"))
+        # supports
+        rect(draw, 6, 13, 2, 9, "wood_dark")
+        rect(draw, 24, 13, 2, 9, "wood_dark")
+        # seat
+        rect(draw, 4, 19, 24, 4, "wood")
+        rect(draw, 4, 19, 24, 1, "wood_light")
+        rect(draw, 4, 22, 24, 1, "wood_dark")
+        # legs
+        rect(draw, 6, 23, 3, 6, "wood_dark")
+        rect(draw, 23, 23, 3, 6, "wood_dark")
+    else:
+        # curved iron frame + slats
+        draw.arc([3, 10, 12, 22], 270, 90, fill=color("outline"))  # left arm
+        draw.arc([20, 10, 29, 22], 90, 270, fill=color("outline"))
+        rect(draw, 6, 12, 20, 2, "wood")
+        rect(draw, 6, 12, 20, 1, "wood_light")
+        rect(draw, 6, 16, 20, 2, "wood")
+        rect(draw, 6, 16, 20, 1, "wood_light")
+        # seat
+        rect(draw, 4, 20, 24, 3, "wood")
+        rect(draw, 4, 20, 24, 1, "wood_light")
+        rect(draw, 4, 22, 24, 1, "wood_dark")
+        # iron legs with crossbar
+        rect(draw, 6, 23, 2, 6, "outline")
+        rect(draw, 24, 23, 2, 6, "outline")
+        rect(draw, 7, 27, 18, 1, "outline")
     outline_image(img)
     return img
 
@@ -1047,13 +1175,24 @@ def _roof(
     draw.point((cx, apex_y), fill=color(shade(light, 1.15)))
 
 
-def building_house() -> Image.Image:
+def building_house(seed: int = 0) -> Image.Image:
+    """Three house looks: cream/red, green/red, cream/blue + dormer."""
     size = 40
     img = new_canvas(size, size)
     draw = SafeDraw(img)
+    wall, wall_dark = (
+        ("plaster", "plaster_dark"),
+        ("plaster_green", "plaster_green_dark"),
+        ("plaster", "plaster_dark"),
+    )[seed]
+    roof, roof_dark, roof_light = (
+        ("roof", "roof_dark", "roof_light"),
+        ("roof", "roof_dark", "roof_light"),
+        ("roof_blue", "roof_blue_dark", "roof_blue_light"),
+    )[seed]
     # walls
-    rect(draw, 5, 20, 30, 16, "plaster")
-    rect(draw, 5, 20, 30, 2, "plaster_dark")
+    rect(draw, 5, 20, 30, 16, wall)
+    rect(draw, 5, 20, 30, 2, wall_dark)
     # timber beams
     for x in (5, 15, 25, 34):
         rect(draw, x, 20, 1, 16, "wood_dark")
@@ -1064,53 +1203,91 @@ def building_house() -> Image.Image:
         draw.point((x, 36), fill=color("cobble"))
         draw.point((x + 2, 37), fill=color("cobble_light"))
     # roof
-    _roof(draw, 20, 3, 21, 20, "roof", "roof_dark", "roof_light")
-    # chimney
-    rect(draw, 28, 5, 5, 10, "cobble")
-    rect(draw, 28, 5, 2, 10, "cobble_light")
-    rect(draw, 27, 4, 7, 2, "cobble_dark")
+    _roof(draw, 20, 3, 21, 20, roof, roof_dark, roof_light)
+    # chimney (right on 0, left on 1, none on 2)
+    if seed == 0:
+        rect(draw, 28, 5, 5, 10, "cobble")
+        rect(draw, 28, 5, 2, 10, "cobble_light")
+        rect(draw, 27, 4, 7, 2, "cobble_dark")
+    elif seed == 1:
+        rect(draw, 7, 5, 5, 10, "cobble")
+        rect(draw, 7, 5, 2, 10, "cobble_light")
+        rect(draw, 6, 4, 7, 2, "cobble_dark")
+    else:
+        # dormer window instead of a chimney
+        rect(draw, 15, 6, 10, 8, wall)
+        draw.polygon([(14, 7), (20, 2), (26, 7)], fill=color(roof))
+        rect(draw, 17, 8, 6, 5, "window")
+        outline_rect(draw, 17, 8, 6, 5, "wood_dark")
+        draw.line([(20, 8), (20, 12)], fill=color("window_dark"))
     # door
     rect(draw, 17, 27, 7, 11, "door")
     rect(draw, 18, 28, 5, 10, "wood")
     rect(draw, 18, 28, 2, 10, "wood_light")
     draw.point((22, 33), fill=color("amber"))
     rect(draw, 16, 37, 9, 2, "cobble")
-    # windows with shutters
+    # windows with shutters + flower boxes
     for wx in (8, 27):
-        rect(draw, wx - 2, 23, 3, 7, "roof")  # shutter
-        rect(draw, wx + 6, 23, 3, 7, "roof")
+        rect(draw, wx - 2, 23, 3, 7, roof)  # shutter
+        rect(draw, wx + 6, 23, 3, 7, roof)
         rect(draw, wx, 23, 7, 7, "window")
         outline_rect(draw, wx, 23, 7, 7, "wood_dark")
         draw.line([(wx + 3, 23), (wx + 3, 29)], fill=color("window_dark"))
         draw.line([(wx, 26), (wx + 6, 26)], fill=color("window_dark"))
+        # flower box under the window
+        rect(draw, wx - 1, 30, 9, 2, "wood_dark")
+        for fx in (wx, wx + 2, wx + 4, wx + 6):
+            draw.point((fx, 30), fill=color("leaf"))
+        draw.point((wx + 1, 29), fill=color("red" if seed != 1 else "pink"))
+        draw.point((wx + 5, 29), fill=color("white"))
     outline_image(img)
     return img
 
 
-def building_tavern() -> Image.Image:
+def building_tavern(seed: int = 0) -> Image.Image:
+    """seed 0 = timber inn with hanging sign, seed 1 = plaster inn with facade board."""
     size = 48
     img = new_canvas(size, size)
     draw = SafeDraw(img)
-    # plank walls
-    rect(draw, 4, 22, 40, 23, "wood")
-    for x in range(4, 44, 4):
-        draw.line([(x, 22), (x, 44)], fill=color("wood_dark"))
-        draw.line([(x + 1, 22), (x + 1, 44)], fill=color("wood_light"))
-    rect(draw, 4, 22, 40, 2, "wood_light")
-    # corner posts
-    for x in (4, 20, 42):
-        rect(draw, x, 22, 2, 23, "wood_dark")
+    roof, roof_dark, roof_light = (
+        ("roof", "roof_dark", "roof_light"),
+        ("roof_blue", "roof_blue_dark", "roof_blue_light"),
+    )[seed]
+    if seed == 0:
+        # plank walls
+        rect(draw, 4, 22, 40, 23, "wood")
+        for x in range(4, 44, 4):
+            draw.line([(x, 22), (x, 44)], fill=color("wood_dark"))
+            draw.line([(x + 1, 22), (x + 1, 44)], fill=color("wood_light"))
+        rect(draw, 4, 22, 40, 2, "wood_light")
+        for x in (4, 20, 42):
+            rect(draw, x, 22, 2, 23, "wood_dark")
+    else:
+        # plaster walls with half-timber frame
+        rect(draw, 4, 22, 40, 23, "plaster_green")
+        rect(draw, 4, 22, 40, 2, "plaster_green_dark")
+        for x in (4, 20, 42):
+            rect(draw, x, 22, 2, 23, "wood_dark")
+        rect(draw, 4, 32, 40, 1, "wood_dark")
     # foundation
     rect(draw, 4, 42, 40, 3, "cobble_dark")
     # roof
-    _roof(draw, 24, 5, 23, 22, "roof", "roof_dark", "roof_light")
-    # hanging sign
-    draw.line([(45, 24), (45, 28)], fill=color("wood_dark"))
-    rect(draw, 34, 28, 13, 9, "plaster")
-    outline_rect(draw, 34, 28, 13, 9, "wood_dark")
-    draw.ellipse([37, 30, 44, 37], fill=color("roof"))
-    draw.line([(39, 31), (39, 36)], fill=color("roof_dark"))
-    rect(draw, 37, 30, 8, 1, "roof_light")
+    _roof(draw, 24, 5, 23, 22, roof, roof_dark, roof_light)
+    # sign
+    if seed == 0:
+        draw.line([(45, 24), (45, 28)], fill=color("wood_dark"))
+        rect(draw, 34, 28, 13, 9, "plaster")
+        outline_rect(draw, 34, 28, 13, 9, "wood_dark")
+        draw.ellipse([37, 30, 44, 37], fill=color("roof"))
+        draw.line([(39, 31), (39, 36)], fill=color("roof_dark"))
+        rect(draw, 37, 30, 8, 1, "roof_light")
+    else:
+        # facade board above the windows
+        rect(draw, 6, 23, 36, 4, "wood_dark")
+        rect(draw, 7, 24, 34, 2, "wheat")
+        for tx in (10, 16, 22, 28, 33):  # carved marks
+            draw.line([(tx, 24), (tx + 2, 24)], fill=color("wood_dark"))
+            draw.line([(tx, 25), (tx + 1, 25)], fill=color("wood_dark"))
     # windows
     for wx in (8, 27):
         rect(draw, wx, 27, 8, 7, "window")
@@ -1130,10 +1307,15 @@ def building_tavern() -> Image.Image:
     return img
 
 
-def building_workshop() -> Image.Image:
+def building_workshop(seed: int = 0) -> Image.Image:
+    """seed 0 = blue roof + forge glow, seed 1 = red roof + anvil out front."""
     size = 40
     img = new_canvas(size, size)
     draw = SafeDraw(img)
+    roof, roof_dark, roof_light = (
+        ("roof_blue", "roof_blue_dark", "roof_blue_light"),
+        ("roof", "roof_dark", "roof_light"),
+    )[seed]
     # stone walls
     rect(draw, 4, 18, 32, 20, "cobble")
     for y in range(20, 38, 4):
@@ -1143,18 +1325,19 @@ def building_workshop() -> Image.Image:
     rect(draw, 4, 18, 32, 2, "cobble_light")
     rect(draw, 4, 36, 32, 3, "grout")
     # roof
-    _roof(draw, 20, 5, 19, 19, "roof_blue", "roof_blue_dark", "roof_blue_light")
-    # chimney with smoke
-    rect(draw, 26, 2, 5, 9, "cobble_dark")
-    rect(draw, 25, 1, 7, 2, "grout")
-    for i, (sx, sy, r) in enumerate(((27, -3, 2), (30, -7, 2), (28, -11, 1))):
+    _roof(draw, 20, 5, 19, 19, roof, roof_dark, roof_light)
+    # chimney with smoke (right on 0, left on 1)
+    cx = 26 if seed == 0 else 8
+    rect(draw, cx, 2, 5, 9, "cobble_dark")
+    rect(draw, cx - 1, 1, 7, 2, "grout")
+    for i, (sx, sy, r) in enumerate(((cx + 1, -3, 2), (cx + 4, -7, 2), (cx + 2, -11, 1))):
         if sy >= 0:
             continue
         draw.ellipse([sx - r, sy - r, sx + r, sy + r], fill=color("smoke", 200 - i * 40))
     # forge window (glowing)
     rect(draw, 7, 22, 8, 7, "window")
     outline_rect(draw, 7, 22, 8, 7, "outline")
-    rect(draw, 7, 27, 8, 2, "roof")
+    rect(draw, 7, 27, 8, 2, roof)
     draw.point((9, 23), fill=color("white"))
     # big doors
     rect(draw, 20, 24, 12, 14, "wood_dark")
@@ -1162,6 +1345,13 @@ def building_workshop() -> Image.Image:
     for i in range(3):
         draw.line([(21, 27 + i * 4), (30, 27 + i * 4)], fill=color("wood_dark"))
     draw.point((24, 32), fill=color("amber"))
+    if seed == 1:
+        # anvil on a stump out front
+        rect(draw, 8, 34, 6, 5, "wood")
+        rect(draw, 8, 34, 6, 1, "wood_light")
+        rect(draw, 7, 31, 9, 3, "rock_dark")
+        draw.polygon([(6, 32), (4, 33), (7, 33)], fill=color("rock_dark"))
+        rect(draw, 8, 30, 6, 1, "rock_light")
     outline_image(img)
     return img
 
@@ -1425,6 +1615,29 @@ def save(img: Image.Image, relative: str) -> None:
     print(f"  -> {path.relative_to(ROOT)} ({img.size[0]}x{img.size[1]})")
 
 
+def extrude_block(tile: Image.Image, edge: int = 2) -> Image.Image:
+    """Tile plus a duplicated border so scaled atlas sampling never leaves it.
+
+    Without this, camera zoom samples texels past the tile edge and the
+    neighbour tile bleeds in (grass picking up water from the atlas row below).
+    """
+    size = tile.size[0]
+    block = new_canvas(size + edge * 2, size + edge * 2)
+    block.paste(tile, (edge, edge))
+    block.paste(tile.crop((0, 0, size, edge)), (edge, 0))
+    block.paste(tile.crop((0, size - edge, size, size)), (edge, edge + size))
+    block.paste(tile.crop((0, 0, edge, size)), (0, edge))
+    block.paste(tile.crop((size - edge, 0, size, size)), (edge + size, edge))
+    block.paste(tile.crop((0, 0, edge, edge)), (0, 0))
+    block.paste(tile.crop((size - edge, 0, size, edge)), (edge + size, 0))
+    block.paste(tile.crop((0, size - edge, edge, size)), (0, edge + size))
+    block.paste(
+        tile.crop((size - edge, size - edge, size, size)),
+        (edge + size, edge + size),
+    )
+    return block
+
+
 def build_tileset() -> dict:
     tiles: list[tuple[str, Image.Image]] = [
         ("grass_a", tile_grass(1, "blades")),
@@ -1452,15 +1665,26 @@ def build_tileset() -> dict:
         ("forest_needles", tile_forest_needles(21)),
         ("forest_mushrooms", tile_forest_mushrooms(22)),
         ("water_shallow_alt", tile_water_shallow_alt()),
+        ("street_a", tile_street(1)),
+        ("street_b", tile_street(2)),
+        ("grass_e", tile_grass(13, "mixed")),
     ]
     columns = 8
     rows = (len(tiles) + columns - 1) // columns
-    sheet = new_canvas(columns * TILE, rows * TILE)
-    manifest = {"tileSize": TILE, "columns": columns, "tiles": {}}
+    edge = 2
+    cell = TILE + edge * 2
+    sheet = new_canvas(columns * cell, rows * cell)
+    manifest = {
+        "tileSize": TILE,
+        "columns": columns,
+        "margin": edge,
+        "spacing": edge * 2,
+        "tiles": {},
+    }
     for index, (name, img) in enumerate(tiles):
-        x = (index % columns) * TILE
-        y = (index // columns) * TILE
-        sheet.paste(img, (x, y))
+        x = (index % columns) * cell
+        y = (index // columns) * cell
+        sheet.paste(extrude_block(img, edge), (x, y))
         manifest["tiles"][name] = index
     save(sheet, "tiles.png")
     return manifest
@@ -1468,20 +1692,30 @@ def build_tileset() -> dict:
 
 def build_props() -> None:
     props = {
-        "oak": prop_oak(),
-        "pine": prop_pine(),
-        "rock": prop_rock(),
-        "bush": prop_bush(),
+        # base frames 0-13 (order is load-bearing for the scene's PROP_FRAMES)
+        "oak": prop_oak(0),
+        "pine": prop_pine(0),
+        "rock": prop_rock(0),
+        "bush": prop_bush(0),
         "cactus": prop_cactus(),
-        "lamp": prop_lamp(),
+        "lamp": prop_lamp(0),
         "well": prop_well(),
-        "flowers": prop_flower_patch(),
-        "bench": prop_bench(),
+        "flowers": prop_flower_patch(0),
+        "bench": prop_bench(0),
         "dry_bush": prop_dry_bush(),
         "stump": prop_stump(),
         "mushrooms": prop_mushrooms(),
         "sign": prop_sign(),
         "tall_grass": prop_tall_grass(),
+        # variants 14-21
+        "oak2": prop_oak(1),
+        "oak3": prop_oak(2),
+        "pine2": prop_pine(1),
+        "bush2": prop_bush(1),
+        "rock2": prop_rock(1),
+        "lamp2": prop_lamp(1),
+        "bench2": prop_bench(1),
+        "flowers2": prop_flower_patch(1),
     }
     columns = 5
     keys = list(props)
@@ -1497,9 +1731,13 @@ def build_props() -> None:
 
 def build_buildings() -> dict:
     data = {
-        "house": building_house(),
-        "tavern": building_tavern(),
-        "workshop": building_workshop(),
+        "house": building_house(0),
+        "house2": building_house(1),
+        "house3": building_house(2),
+        "tavern": building_tavern(0),
+        "tavern2": building_tavern(1),
+        "workshop": building_workshop(0),
+        "workshop2": building_workshop(1),
         "tower": building_tower(),
         "farm": building_farm(),
     }

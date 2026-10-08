@@ -47,18 +47,55 @@ const PROP_FRAMES = {
   mushrooms: 11,
   sign: 12,
   tallGrass: 13,
+  oak2: 14,
+  oak3: 15,
+  pine2: 16,
+  bush2: 17,
+  rock2: 18,
+  lamp2: 19,
+  bench2: 20,
+  flowers2: 21,
 } as const;
+
+/** Base frame -> all looks for that prop; one is picked per placement. */
+const PROP_VARIANTS = new Map<number, number[]>([
+  [PROP_FRAMES.oak, [PROP_FRAMES.oak, PROP_FRAMES.oak2, PROP_FRAMES.oak3]],
+  [PROP_FRAMES.pine, [PROP_FRAMES.pine, PROP_FRAMES.pine2]],
+  [PROP_FRAMES.rock, [PROP_FRAMES.rock, PROP_FRAMES.rock2]],
+  [PROP_FRAMES.bush, [PROP_FRAMES.bush, PROP_FRAMES.bush2]],
+  [PROP_FRAMES.lamp, [PROP_FRAMES.lamp, PROP_FRAMES.lamp2]],
+  [PROP_FRAMES.bench, [PROP_FRAMES.bench, PROP_FRAMES.bench2]],
+  [PROP_FRAMES.flowers, [PROP_FRAMES.flowers, PROP_FRAMES.flowers2]],
+]);
+
+const LAMP_FRAMES = new Set<number>([PROP_FRAMES.lamp, PROP_FRAMES.lamp2]);
+
+/** Building types with several generated looks. */
+const BUILDING_VARIANTS: Record<string, string[]> = {
+  house: ["house", "house2", "house3"],
+  tavern: ["tavern", "tavern2"],
+  workshop: ["workshop", "workshop2"],
+  tower: ["tower"],
+  farm: ["farm"],
+};
 
 /** Props that look better with a soft ground shadow. */
 const TALL_PROPS = new Set<number>([
   PROP_FRAMES.oak,
+  PROP_FRAMES.oak2,
+  PROP_FRAMES.oak3,
   PROP_FRAMES.pine,
+  PROP_FRAMES.pine2,
   PROP_FRAMES.rock,
+  PROP_FRAMES.rock2,
   PROP_FRAMES.bush,
+  PROP_FRAMES.bush2,
   PROP_FRAMES.cactus,
   PROP_FRAMES.lamp,
+  PROP_FRAMES.lamp2,
   PROP_FRAMES.well,
   PROP_FRAMES.bench,
+  PROP_FRAMES.bench2,
   PROP_FRAMES.stump,
   PROP_FRAMES.sign,
 ]);
@@ -66,10 +103,15 @@ const TALL_PROPS = new Set<number>([
 /** Organic props that sway gently in the wind (rotation around the base). */
 const SWAY_PROPS = new Map<number, { amp: number; speed: number }>([
   [PROP_FRAMES.oak, { amp: 2.4, speed: 0.9 }],
+  [PROP_FRAMES.oak2, { amp: 2.6, speed: 0.95 }],
+  [PROP_FRAMES.oak3, { amp: 2.2, speed: 0.85 }],
   [PROP_FRAMES.pine, { amp: 2.8, speed: 0.75 }],
+  [PROP_FRAMES.pine2, { amp: 3.0, speed: 0.8 }],
   [PROP_FRAMES.bush, { amp: 3.6, speed: 1.2 }],
+  [PROP_FRAMES.bush2, { amp: 3.8, speed: 1.25 }],
   [PROP_FRAMES.dryBush, { amp: 4.2, speed: 1.4 }],
   [PROP_FRAMES.flowers, { amp: 5.0, speed: 1.5 }],
+  [PROP_FRAMES.flowers2, { amp: 5.2, speed: 1.55 }],
   [PROP_FRAMES.tallGrass, { amp: 6.5, speed: 1.6 }],
   [PROP_FRAMES.mushrooms, { amp: 2.5, speed: 1.1 }],
   [PROP_FRAMES.cactus, { amp: 1.0, speed: 0.8 }],
@@ -94,6 +136,8 @@ export class WorldScene extends Phaser.Scene {
   private selectedIndex: string | null = null;
   private onAgentSelect: ((agent: Agent | null) => void) | null = null;
   private tileIndices: Record<string, number> = {};
+  private tileMargin = 0;
+  private tileSpacing = 0;
   private downPoint = new Phaser.Math.Vector2();
   private panning = false;
   private lastPointer = new Phaser.Math.Vector2();
@@ -142,16 +186,28 @@ export class WorldScene extends Phaser.Scene {
     });
     this.load.image("selection", "/assets/ui/selection.png");
     this.load.image("bubble", "/assets/ui/bubble.png");
-    for (const name of ["house", "tavern", "workshop", "tower", "farm"]) {
+    for (const name of [
+      "house",
+      "house2",
+      "house3",
+      "tavern",
+      "tavern2",
+      "workshop",
+      "workshop2",
+      "tower",
+      "farm",
+    ]) {
       this.load.image(`building_${name}`, `/assets/buildings/${name}.png`);
     }
   }
 
   create() {
     const manifest = this.cache.json.get("manifest") as
-      | { tiles?: Record<string, number> }
+      | { tiles?: Record<string, number>; margin?: number; spacing?: number }
       | undefined;
     this.tileIndices = manifest?.tiles ?? {};
+    this.tileMargin = manifest?.margin ?? 0;
+    this.tileSpacing = manifest?.spacing ?? 0;
 
     this.ready = true;
     if (this.mapInfo) this.renderWorld();
@@ -219,8 +275,9 @@ export class WorldScene extends Phaser.Scene {
 
   private grassTileIndex(a: number): number {
     if (a > 0.94) return this.tileIndex("grass_flowers", 2);
-    if (a > 0.75) return this.tileIndex("grass_c", 10);
-    if (a > 0.5) return this.tileIndex("grass_d", 11);
+    if (a > 0.78) return this.tileIndex("grass_c", 10);
+    if (a > 0.6) return this.tileIndex("grass_d", 11);
+    if (a > 0.42) return this.tileIndex("grass_e", 26);
     return this.tileIndex("grass_a", 0);
   }
 
@@ -239,7 +296,7 @@ export class WorldScene extends Phaser.Scene {
       case "shore":
         return a > 0.6 ? this.tileIndex("sand_ripple", 13) : this.tileIndex("sand", 4);
       case "road":
-        return this.tileIndex("dirt", 7);
+        return b > 0.5 ? this.tileIndex("street_b", 25) : this.tileIndex("street_a", 24);
       case "plaza":
         return this.tileIndex("cobble_plaza", 18);
       case "sidewalk":
@@ -374,7 +431,14 @@ export class WorldScene extends Phaser.Scene {
       width,
       height,
     });
-    const tileset = tilemap.addTilesetImage("ground", "tiles", TILE, TILE, 0, 0);
+    const tileset = tilemap.addTilesetImage(
+      "ground",
+      "tiles",
+      TILE,
+      TILE,
+      this.tileMargin,
+      this.tileSpacing
+    );
     if (!tileset) return;
     const layer = tilemap.createBlankLayer("ground", tileset);
     if (!layer) return;
@@ -484,15 +548,19 @@ export class WorldScene extends Phaser.Scene {
         }
 
         if (frame === null) continue;
-        const sprite = this.add.image(px, py, "props", frame);
+        const variants = PROP_VARIANTS.get(frame);
+        const chosen = variants?.length
+          ? (variants[Math.floor(hash01(x, y, 19) * variants.length)] ?? frame)
+          : frame;
+        const sprite = this.add.image(px, py, "props", chosen);
         sprite.setOrigin(0.5, 1);
         sprite.setDepth(py);
-        if (TALL_PROPS.has(frame)) {
+        if (TALL_PROPS.has(chosen)) {
           const w = Math.min(sprite.width * 0.6, 26);
           const shadow = this.add.ellipse(px, py - 1, w, 7, 0x000000, 0.25);
           shadow.setDepth(py - 0.1);
         }
-        const sway = SWAY_PROPS.get(frame);
+        const sway = SWAY_PROPS.get(chosen);
         if (sway) {
           this.swayItems.push({
             sprite,
@@ -501,7 +569,7 @@ export class WorldScene extends Phaser.Scene {
             speed: sway.speed,
           });
         }
-        if (frame === PROP_FRAMES.lamp) {
+        if (LAMP_FRAMES.has(chosen)) {
           const glow = this.add.circle(px, py - 24, 7, 0xffd27a, 0);
           glow.setDepth(py + 0.3);
           glow.setBlendMode(Phaser.BlendModes.ADD);
@@ -521,7 +589,11 @@ export class WorldScene extends Phaser.Scene {
 
   private addBuildings() {
     for (const building of this.buildings) {
-      const key = `building_${building.type}`;
+      const looks = BUILDING_VARIANTS[building.type] ?? [building.type];
+      const name =
+        looks[Math.floor(hash01(building.position.x, building.position.y, 73) * looks.length)] ??
+        building.type;
+      const key = `building_${name}`;
       if (!this.textures.exists(key)) continue;
       const px = building.position.x * TILE + TILE / 2;
       const py = building.position.y * TILE + TILE;

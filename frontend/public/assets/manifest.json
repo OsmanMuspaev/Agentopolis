@@ -1,6 +1,8 @@
 {
   "tileSize": 32,
   "columns": 8,
+  "margin": 2,
+  "spacing": 4,
   "tiles": {
     "grass_a": 0,
     "grass_b": 1,
@@ -25,10 +27,21 @@
     "water_d": 20,
     "forest_needles": 21,
     "forest_mushrooms": 22,
-    "water_shallow_alt": 23
+    "water_shallow_alt": 23,
+    "street_a": 24,
+    "street_b": 25,
+    "grass_e": 26
   },
   "buildings": {
     "house": {
+      "width": 40,
+      "height": 40
+    },
+    "house2": {
+      "width": 40,
+      "height": 40
+    },
+    "house3": {
       "width": 40,
       "height": 40
     },
@@ -36,7 +49,15 @@
       "width": 48,
       "height": 48
     },
+    "tavern2": {
+      "width": 48,
+      "height": 48
+    },
     "workshop": {
+      "width": 40,
+      "height": 40
+    },
+    "workshop2": {
       "width": 40,
       "height": 40
     },
