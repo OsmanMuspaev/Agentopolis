@@ -16,6 +16,7 @@ export default defineConfig({
     alias: {
       "@": path.resolve(__dirname, "./src"),
       "@shared": path.resolve(__dirname, "../shared/types"),
+      zod: path.resolve(__dirname, "./node_modules/zod"),
     },
   },
   server: {
