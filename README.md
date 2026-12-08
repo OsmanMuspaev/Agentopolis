@@ -1,49 +1,50 @@
+**English** · [Русский](README.ru.md)
+
 # Agentopolis
 
-Веб-симулятор жизни ИИ-агентов. Интерактивная песочница в стиле пиксель-арт / дашборд.
+Web-based AI agent life simulator — an interactive pixel-art sandbox and live dashboard where autonomous agents explore a procedural world, form thoughts and goals, interact with each other, and react to user-injected events.
 
-## Стек
+## Tech Stack
 
-**Backend:** FastAPI + WebSockets + LangChain/CrewAI + PostgreSQL + Redis
-**Frontend:** React + Phaser.js + Zustand + TanStack Query + Tailwind CSS v4
-**Shared:** TypeScript types (Zod schemas) с генерацией Python моделей
+- **Backend:** Python, FastAPI, WebSockets, SQLAlchemy (SQLite / PostgreSQL), Redis, OpenAI-compatible local LLM API (Ollama)
+- **Frontend:** React, TypeScript, Phaser.js, Zustand, TanStack Query, Tailwind CSS v4
+- **Shared:** Single source of truth for schemas (Zod → TypeScript + Python models)
 
-## Архитектура
+## Architecture
 
-```
+```text
 Agentopolis/
-├── backend/                 # FastAPI приложение
+├── backend/                 # FastAPI application
 │   ├── app/
-│   │   ├── api/            # REST + WebSocket эндпоинты
-│   │   ├── core/           # Конфиг, lifespan
-│   │   ├── domain/         # Бизнес-логика (agents, world, llm)
-│   │   ├── infrastructure/ # Адаптеры (WS manager, persistence)
-│   │   └── presentation/   # Pydantic схемы
+│   │   ├── api/            # REST + WebSocket endpoints
+│   │   ├── core/           # Config, lifespan
+│   │   ├── domain/         # Business logic (agents, world, llm)
+│   │   ├── infrastructure/ # Adapters (WS manager, persistence)
+│   │   └── presentation/   # Pydantic schemas
 │   └── tests/
-├── frontend/               # React + Phaser приложение
+├── frontend/               # React + Phaser.js application
 │   ├── src/
-│   │   ├── app/           # Providers, routing
-│   │   ├── pages/         # Страницы (MapPage)
-│   │   ├── widgets/       # Композитные блоки (WorldMap, AgentPanel, ChatInput)
-│   │   ├── features/      # Бизнес-фичи (agent-sync)
-│   │   ├── entities/      # Domain types
-│   │   ├── shared/        # UI kit, lib, config
-│   │   └── styles/        # Design tokens (CSS variables)
-│   └── public/            # Static assets (tilesets, sprites)
-└── shared/types/          # Единый источник типов (Zod -> TS + Python)
+│   │   ├── app/            # Providers, routing
+│   │   ├── pages/          # Pages (MapPage)
+│   │   ├── widgets/        # Composite blocks (WorldMap, AgentPanel, ChatInput)
+│   │   ├── features/       # Business features (agent-sync)
+│   │   ├── entities/       # Domain types
+│   │   ├── shared/         # UI kit, lib, config
+│   │   └── styles/         # Design tokens (CSS variables)
+│   └── public/             # Static assets (tilesets, sprites)
+└── shared/types/           # Shared schemas (Zod -> TS + Python)
 ```
 
-## Быстрый старт
+## Quick Start
 
 ```bash
-# Клонировать и перейти
-cd Agentopolis
-
-# Запустить всё через Docker
+# Run everything with Docker
 docker compose up --build
+```
 
-# Или отдельно:
+Or run services separately:
 
+```bash
 # Backend
 cd backend
 pip install -e ".[dev]"
@@ -55,87 +56,41 @@ npm install
 npm run dev
 ```
 
-Открыть: http://localhost:5173
+Open: http://localhost:5173
 
-Локальная LLM для мыслей и целей (опционально; без неё работают шаблоны):
+Optional local LLM for agent thoughts, goals, and dialogues (falls back to templates automatically if unavailable):
 
 ```bash
-ollama pull qwen2.5:1.5b   # уже скачана в этой среде
+ollama pull qwen2.5:1.5b
 ```
 
-## API
+## API Overview
 
 - `GET /health` — health check
-- `GET /api/agents/` — список агентов (общий camelCase-формат)
-- `POST /api/agents/` · `GET/PATCH/DELETE /api/agents/{id}` — CRUD агентов
-- `GET /api/agents/{id}/thoughts` · `GET /api/agents/{id}/goals` — мысли и квесты
-- `GET /api/world/snapshot` — полный снапшот мира (агенты, события, здания, карта)
-- `GET /api/world/events?limit=20` — лента событий
-- `GET /api/world/chunks/{x}/{y}` — чанк карты
-- `POST /api/world/inject?event=...` — внедрить событие (ответ в формате `WorldEventSchema`)
-- `WS /ws/connect` — WebSocket для реального времени
+- `GET /api/agents/` — list agents
+- `POST /api/agents/` · `GET/PATCH/DELETE /api/agents/{id}` — agent CRUD
+- `GET /api/agents/{id}/thoughts` · `GET /api/agents/{id}/goals` — agent thoughts and goals
+- `GET /api/world/snapshot` — full world snapshot (agents, events, buildings, map)
+- `GET /api/world/events?limit=20` — event feed
+- `GET /api/world/chunks/{x}/{y}` — map chunk
+- `POST /api/world/inject?event=...` — inject a world event
+- `WS /ws/connect` — real-time WebSocket stream
 
-## Текущее состояние
+## Current Status
 
-Работает:
+Implemented:
+- Procedural 100×100 world generation (biomes, lakes, bay, chunks, buildings, city layout).
+- 5 autonomous agents with energy, wandering, thoughts, goals, memory, and inventory.
+- Real-time WebSocket protocol (`sync:full`, `agent:spawn/move/think/goal`, `world:event`, `user:inject`).
+- Interactive Phaser map with animated water, shadows, speech bubbles, agent inspector, and event/dialogue feed.
+- Local procedural asset generation (`tools/generate_assets.py`, Pillow) — no external API keys required.
+- Local LLM integration via OpenAI-compatible Ollama API with automatic circuit-breaker fallback to templates.
+- State persistence via SQLAlchemy (SQLite by default; switchable to PostgreSQL via `DATABASE_URL`).
 
-- Процедурная генерация мира 100×100 (биомы, озёра и залив у города, чанки,
-  здания; планировка города с площадью, дорогами и кварталами рисуется на клиенте)
-- 5 агентов: блуждают, устают/восстанавливают энергию, думают, ставят цели,
-  запоминают события и находки (`memory`), собирают инвентарь (`inventory`)
-- WebSocket-протокол: `sync:full`, `agent:spawn/move/think/goal`, `world:event`, `user:inject`
-- UI: карта (Phaser) с пляжами, мелководьем, анимацией воды и тенями, панель агента,
-  объединённая лента событий и диалогов, реплики агентов всплывают пузырями над
-  ними, внедрение событий из чата
-- Ассеты генерируются локально (`tools/generate_assets.py`, Pillow) — без API-ключей
-- LLM-агенты: мысли, цели и диалоги соседних агентов через OpenAI-совместимый
-  API локальной модели (Ollama, `qwen2.5:1.5b`, настройки `LLM_*` в `.env`);
-  при недоступности эндпоинта — автоматический откат на шаблоны (circuit breaker)
-- Персистентность: снапшот состояния (агенты, мысли, цели, события) в SQLite
-  через SQLAlchemy (`backend/data/agentopolis.db`, сохранение каждые 5 тиков
-  и на остановке) — состояние переживает рестарт; сама карта восстанавливается
-  из детерминированных сидов. Для PostgreSQL достаточно поменять `DATABASE_URL`
-
-## WebSocket протокол
-
-```typescript
-// Входящие (сервер -> клиент)
-type WSMessage =
-  | { type: 'agent:spawn'; payload: Agent }
-  | { type: 'agent:move'; payload: { id: string; x: number; y: number } }
-  | { type: 'agent:think'; payload: AgentThought }
-  | { type: 'world:event'; payload: WorldEvent }
-  | { type: 'sync:full'; payload: WorldSnapshot }
-  | { type: 'error'; payload: { code: string; message: string } }
-
-// Исходящие (клиент -> сервер)
-  | { type: 'user:inject'; payload: { event: string; params?: Record<string, unknown> } }
-  | { type: 'sync:request'; payload: { clientId: string } }
-```
-
-## Команды для чата
-
-- `В городе дождь` — погода
-- `Обнаружен редкий ресурс` — ресурсы
-- `Нашествие монстров` — катастрофа
-- `Праздник основания города` — фестиваль
-- `Торговый караван прибыл` — торговля
-
-## Конвенции
-
-См. [CONVENTIONS.md](CONVENTIONS.md) — единый стиль кода, коммитов, архитектуры.
-
-### Коммиты (Conventional Commits, одна строка)
-```
-feat(backend): add agent memory persistence
-fix(frontend): resolve position desync on reconnect
-refactor(shared): unify AgentState schema
-```
-
-## Разработка
+## Development & Tests
 
 ```bash
-# Backend (venv: uv sync --extra dev)
+# Backend
 cd backend
 .venv/bin/ruff check .
 .venv/bin/black --check .
@@ -145,11 +100,13 @@ cd backend
 # Frontend
 cd frontend
 npm run lint            # biome check .
-npx tsc --noEmit        # типы
+npx tsc --noEmit        # typecheck
 npm test                # vitest (unit)
-npm run e2e             # playwright (e2e, нужен запущенный dev-сервер)
-npm run build           # production build
-node scripts/screenshot.mjs http://localhost:5173 /tmp/shot.png 7000   # скриншот карты + лог консоли
+npm run e2e             # playwright (e2e)
 ```
 
-Тесты: 25 backend (unit + integration, включая WebSocket), 13 frontend unit, 3 e2e.
+See [CONVENTIONS.md](CONVENTIONS.md) for coding and commit conventions.
+
+## License
+
+[MIT](LICENSE)
